@@ -104,6 +104,16 @@ public static class PcTweakNative {
         if (error != 0) throw new System.ComponentModel.Win32Exception((int)error);
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle file, System.Text.StringBuilder path, uint length, uint flags);
+
+    // Where an open file really is, after following every link.
+    public static string RealPath(Microsoft.Win32.SafeHandles.SafeFileHandle file) {
+        var path = new System.Text.StringBuilder(32768);
+        GetFinalPathNameByHandleW(file, path, 32768, 0);
+        return path.ToString();
+    }
+
     // Function IDs and struct offsets come from NVIDIA's public SDK: github.com/NVIDIA/nvapi
     [DllImport("nvapi64.dll", EntryPoint = "nvapi_QueryInterface"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     static extern IntPtr NvFind(uint id);
@@ -229,9 +239,10 @@ function Set-Reg([string]$Path, [string]$Name, [string]$Kind, $Value) {
 function Edit-Game([string]$File, [string]$Process, [string]$Prefix, [string]$Value) {
     # A running game would write its old settings back.
     if (Get-Process $Process -ErrorAction SilentlyContinue) { throw 'Spiel zuerst schließen' }
-    # The folder belongs to the user and this runs as admin: one exclusive handle, so the file cannot be swapped for a link between read and write.
+    # The folder belongs to the user and this runs as admin: one exclusive handle, checked to be no link to some other file.
     $stream = New-Object IO.FileStream($File, 'Open', 'ReadWrite', 'None')
     try {
+        if ([PcTweakNative]::RealPath($stream.SafeFileHandle) -ne "\\?\$File") { throw 'Datei ist nur eine Verknüpfung' }
         # Latin-1 keeps every byte of a file without BOM intact.
         $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::GetEncoding(28591), $true)
         $text = $reader.ReadToEnd()
@@ -466,7 +477,10 @@ function Invoke-Tweaks {
                         [void](Edit-Game $file.FullName $game.Process $prefix $good)
                         Write-Host "      ${title}: $what" -ForegroundColor Green
                         $changed = $true
-                    } catch { Write-Host "      ${title}: $what ging nicht ($($_.Exception.GetBaseException().Message))" -ForegroundColor Yellow }
+                    } catch {
+                        Write-Host "      $title übersprungen: $($_.Exception.GetBaseException().Message)" -ForegroundColor Yellow
+                        break
+                    }
                 }
             }
         }

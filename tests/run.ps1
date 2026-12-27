@@ -39,15 +39,22 @@ if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
     & "$PSScriptRoot\nvapi.ps1"
 }
 Set-BadState
+# Planted link: an admin script must not write through it.
+$secret = "$env:TEMP\secret"
+New-Item $secret -ItemType Directory -Force | Out-Null
+Set-Content "$secret\GameUserSettings.ini" '[/Script/X.XUserSettings]', 'bUseVSync=True'
+New-Item "$env:LOCALAPPDATA\Planted\Saved\Config" -ItemType Directory -Force | Out-Null
+New-Item "$env:LOCALAPPDATA\Planted\Saved\Config\Windows" -ItemType Junction -Value $secret | Out-Null
 $before = Read-State
 $before | Out-String | Write-Host
 
 Write-Host '--- first run'
-[void](Invoke-Tweak)
+$output = Invoke-Tweak
 [void][TestDisplay]::Reset()
 $after = Read-State
 $after | Out-String | Write-Host
 Assert-Tweaked $before $after
+Assert ($output -match 'Planted' -and (Get-Content "$secret\GameUserSettings.ini") -contains 'bUseVSync=True') 'link to another folder refused'
 Assert ((Get-Content $fortnite) -contains 'PreferredFeatureLevel=sm6') 'Fortnite: graphics stay without a yes'
 Assert ($global:Restarts -eq 1) 'restart requested once'
 

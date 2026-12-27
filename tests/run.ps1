@@ -93,7 +93,6 @@ Assert ($state.Plan -eq '381b4222-f694-41f0-9685-ff5bb260df2e') 'X3D: balanced p
 Assert ($state.PowerMode -eq $modeBefore) 'X3D: power mode untouched'
 Assert ($state.Hags -eq '2') 'RTX 50: hardware GPU scheduling on'
 Assert ($state.GameGpu -eq 'AutoHDREnable=1;GpuPreference=2;') 'two GPUs: game uses the fast one, other setting kept'
-Assert ($output -notmatch 'removed') 'two GPUs: uninstalled game skipped'
 Assert ((Get-Content $fortnite) -contains 'LatencyTweak2=1') 'NVIDIA: Fortnite Reflex on'
 foreach ($hint in 'Grafiktreiber ist von', 'nvidia.com/drivers', 'ngt am Mainboard', 'uft mit 4800 MT/s', 'Nur ein RAM-Riegel', 'NVIDIA Reflex', 'Fortnite: Rendering-Modus') {
     Assert ($output -match [regex]::Escape($hint)) "hint: $hint"
@@ -111,10 +110,15 @@ $global:Hardware = @{
     Win32_PhysicalMemory  = @([pscustomobject]@{ ConfiguredClockSpeed = 5600; SMBIOSMemoryType = 34 }, [pscustomobject]@{ ConfiguredClockSpeed = 5600; SMBIOSMemoryType = 34 })
     Win32_VideoController = [pscustomobject]@{ Name = 'NVIDIA GeForce RTX 4070 Laptop GPU'; DriverDate = (Get-Date); CurrentHorizontalResolution = $null }
 }
+# Unreal writes UTF-16 as soon as a setting contains a special character.
+[IO.File]::WriteAllText($fortnite, [IO.File]::ReadAllText($fortnite), [Text.Encoding]::Unicode)
+$hash = (Get-FileHash $fortnite).Hash
 $output = Invoke-Tweak
 $state = Read-State
+Assert ((Get-Content $fortnite) -contains 'LatencyTweak2=1') 'UTF-16: Fortnite settings changed'
 Assert ($state.Plan -eq $highPerformance) 'laptop: own power plan untouched'
 Assert ($state.Transparency -eq '0') 'low RAM: transparency off'
 Assert ($output -notmatch 'Mainboard|uft mit \d+ MT|RAM-Riegel|Grafiktreiber ist') 'laptop: no wrong hints'
 [void](Invoke-Tweak 'Z')
+Assert ((Get-FileHash $fortnite).Hash -eq $hash) 'UTF-16: Fortnite file restored byte for byte'
 Assert (-not (Test-Path $backup)) 'backup removed at the end'

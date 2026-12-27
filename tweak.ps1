@@ -172,14 +172,23 @@ function Set-Reg([string]$Path, [string]$Name, [string]$Kind, $Value) {
 # Reads one Fortnite setting and replaces it when a value is given. Settings the game never wrote stay absent.
 function Edit-Fortnite([string]$File, [string]$Name, [string]$Value) {
     if (Get-Process FortniteClient*) { throw 'Fortnite zuerst schließen' }
-    # Latin-1 keeps every byte of a file without BOM intact.
-    $reader = New-Object IO.StreamReader($File, [Text.Encoding]::GetEncoding(28591), $true)
-    try { $text = $reader.ReadToEnd(); $encoding = $reader.CurrentEncoding } finally { $reader.Close() }
-    $match = [regex]::Match($text, "(?ms)^\[/Script/FortniteGame\.FortGameUserSettings\](?:(?!^\[).)*?^$Name=([^\r\n]*)")
-    if (-not $match.Success) { return }
-    $old = $match.Groups[1]
-    if ($Value) { [IO.File]::WriteAllText($File, $text.Remove($old.Index, $old.Length).Insert($old.Index, $Value), $encoding) }
-    $old.Value
+    # The folder belongs to the user and this runs as admin: one exclusive handle, so the file cannot be swapped for a link between read and write.
+    $stream = New-Object IO.FileStream($File, 'Open', 'ReadWrite', 'None')
+    try {
+        # Latin-1 keeps every byte of a file without BOM intact.
+        $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::GetEncoding(28591), $true)
+        $text = $reader.ReadToEnd()
+        $match = [regex]::Match($text, "(?ms)^\[/Script/FortniteGame\.FortGameUserSettings\](?:(?!^\[).)*?^$Name=([^\r\n]*)")
+        if (-not $match.Success) { return }
+        $old = $match.Groups[1]
+        if ($Value) {
+            $stream.SetLength(0)
+            $writer = New-Object IO.StreamWriter($stream, $reader.CurrentEncoding)
+            $writer.Write($text.Remove($old.Index, $old.Length).Insert($old.Index, $Value))
+            $writer.Flush()
+        }
+        $old.Value
+    } finally { $stream.Dispose() }
 }
 
 function Get-PowerPlan {
@@ -313,7 +322,7 @@ function Invoke-Tweaks {
         $changed = $false
         foreach ($id in $(if ($key) { $key.GetSubKeyNames() })) {
             $game = (Get-Reg "$store\$id" 'MatchedExeFullPath').Value
-            if (-not $game -or -not (Test-Path -LiteralPath $game)) { continue }
+            if (-not $game) { continue }
             $current = (Get-Reg $path $game).Value
             if ($current -match 'GpuPreference=') { continue }
             $settings = @("$current" -split ';' | Where-Object { $_ }) + 'GpuPreference=2'

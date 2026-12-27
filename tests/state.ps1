@@ -82,7 +82,6 @@ function Set-BadState([string]$AutostartCommand = 'x.exe {0}') {
     [Microsoft.Win32.Registry]::SetValue("$machine\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", 'iTunesHelper', ($AutostartCommand -f 'iTunes'))
     Set-Value GameGpu 'AutoHDREnable=1;' String
     [Microsoft.Win32.Registry]::SetValue("$user\System\GameConfigStore\Children\test", 'MatchedExeFullPath', $game)
-    [Microsoft.Win32.Registry]::SetValue("$user\System\GameConfigStore\Children\test-removed", 'MatchedExeFullPath', 'C:\removed\game.exe')
     New-Item (Split-Path $fortnite) -ItemType Directory -Force | Out-Null
     # Char 252 is not valid UTF-8 on its own, so the restore check proves that the script keeps foreign bytes.
     $ini = '[Other]', 'bUseVSync=Other', '', '[/Script/FortniteGame.FortGameUserSettings]', 'bMotionBlur=True', "Name=$([char]252)",

@@ -7,7 +7,11 @@ if ($bytes[0] -eq 0xEF) { throw 'tweak.ps1 has a BOM, which breaks irm | iex' }
 
 $global:Answer = ''
 $global:Restarts = 0
-function Read-Host($Prompt) { Write-Host "$Prompt : '$global:Answer'"; $global:Answer }
+function Read-Host($Prompt) {
+    $reply = if ($Prompt -match 'Monitore') { 'J' } else { $global:Answer }
+    Write-Host "$Prompt : '$reply'"
+    $reply
+}
 function Restart-Computer([switch]$Force) { $global:Restarts++ }
 function Checkpoint-Computer { }
 
@@ -54,6 +58,7 @@ function Set-Value([string]$Id, $Value, [string]$Kind) {
 Set-Value GameMode 0 DWord
 Set-Value Capture 1 DWord
 Set-Value Windowed 'VRROptimizeEnable=1;' String
+Set-Value Steam ([byte[]](2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) Binary
 Set-Value Spotify ([byte[]](3, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 9)) Binary
 Set-Value Trim 1 DWord
 Set-Value PageFile ([string[]]@()) MultiString
@@ -65,6 +70,11 @@ bcdedit /set '{current}' useplatformclock true
 $backup = "$env:ProgramFiles\pc-tweak\backup.json"
 $before = Read-State
 $before | Out-String | Write-Host
+Assert ($before.Plan -eq 'a1841308-3541-4fab-bc81-f71556f20b4a') 'setup: power saver active'
+Assert ($before.Hpet) 'setup: HPET forced'
+# Windows Server lacks the BitLocker namespace; the script must then leave boot settings alone.
+$bitLockerReadable = [bool](Get-CimInstance Win32_EncryptableVolume -Namespace root/cimv2/Security/MicrosoftVolumeEncryption -ErrorAction SilentlyContinue)
+Write-Host "BitLocker state readable: $bitLockerReadable"
 
 Write-Host '--- first run'
 Invoke-RestMethod $env:TWEAK_URL | Invoke-Expression
@@ -85,11 +95,13 @@ Assert ($after.Trim -eq '0') 'TRIM repaired'
 Assert ($after.PageFile -eq '?:\pagefile.sys') 'page file repaired'
 Assert ($after.Plan -eq '381b4222-f694-41f0-9685-ff5bb260df2e') 'power saver replaced by balanced'
 Assert ($after.PowerMode -eq 'ded574b5-45a0-4f42-8737-46345c09c238') 'best performance power mode'
-Assert (-not $after.Hpet) 'forced HPET removed'
+if ($bitLockerReadable) { Assert (-not $after.Hpet) 'forced HPET removed' }
+else { Assert ($after.Hpet -eq $before.Hpet) 'forced HPET untouched without BitLocker state' }
 Assert ($global:Restarts -eq 1) 'restart requested once'
 
 Write-Host '--- second run'
 $hash = (Get-FileHash $backup).Hash
+$saved = (Get-Content $backup -Raw -Encoding UTF8 | ConvertFrom-Json).Entries
 Invoke-RestMethod $env:TWEAK_URL | Invoke-Expression
 Assert ($global:Restarts -eq 1) 'second run changes nothing'
 Assert ((Get-FileHash $backup).Hash -eq $hash) 'backup untouched'
@@ -99,5 +111,7 @@ $global:Answer = 'Z'
 Invoke-RestMethod $env:TWEAK_URL | Invoke-Expression
 $undone = Read-State
 foreach ($id in $before.Keys) { Assert ($undone[$id] -eq $before[$id]) "restored: $id" }
+$savedMode = ($saved | Where-Object Type -eq 'PowerMode').Data
+Assert ($undone.PowerMode -eq $savedMode) 'restored: PowerMode'
 Assert (-not (Test-Path $backup)) 'backup removed'
 Assert ($global:Restarts -eq 2) 'restart requested after undo'

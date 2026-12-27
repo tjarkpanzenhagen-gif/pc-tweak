@@ -11,7 +11,7 @@ Ein Befehl, sichere Windows-Tweaks für mehr FPS und weniger Latenz. Für Window
 powershell "irm https://raw.githubusercontent.com/tjarkpanzenhagen-gif/pc-tweak/main/tweak.ps1 | iex"
 ```
 
-3. Bei der Windows-Frage auf **Ja** klicken. Am Ende Enter für den Neustart drücken.
+3. Bei der Windows-Frage auf **Ja** klicken. Am Ende Enter für den Neustart drücken. Nur wenn sich die Hz geändert haben, fragt das Script vorher, ob alle Monitore ein Bild zeigen.
 
 **Rückgängig machen:** gleichen Befehl nochmal starten, dann `Z` und Enter.
 
@@ -21,7 +21,7 @@ Vor jeder Änderung wird der alte Wert gesichert. Was schon gut eingestellt ist,
 
 | Tweak | Wirkung |
 | --- | --- |
-| Monitor auf maximale Hz | Viele 144-Hz-Monitore laufen unbemerkt mit 60 Hz. Größter spürbarer Gewinn. |
+| Monitor auf maximale Hz | Viele 144-Hz-Monitore laufen unbemerkt mit 60 Hz. Größter spürbarer Gewinn. Ohne Bestätigung gelten nach dem Neustart wieder die alten Hz. |
 | Energiemodus „Beste Leistung“ | CPU taktet schneller hoch. [Von Microsoft empfohlen](https://support.microsoft.com/en-us/windows/tips-to-improve-pc-performance-in-windows-b3b3ef5b-5953-fb6a-2528-4bbed82fba96). Ryzen 9 X3D bleibt auf „Ausbalanciert“, weil sonst das Parken der langsameren Kerne ausfallen kann. |
 | Optimierung für Fenster-Spiele | [Weniger Latenz](https://support.microsoft.com/en-us/article/3f006843-2c7e-4ed0-9a5e-f9389e535952) bei DirectX 10 und 11 im Fenster- und Randlos-Modus. |
 | Hintergrundaufnahme aus | [Kostet laut Xbox-Team Leistung](https://news.xbox.com/en-us/2016/10/14/tips-on-windows-10-and-game-dvr-optimization). Manuelle Aufnahmen gehen weiter. |

@@ -35,7 +35,7 @@ public static class PcTweakNative {
     }
 
     public class Display {
-        public string Device;
+        public string Device, Monitor;
         public int Width, Height, Hz, MaxHz;
     }
 
@@ -70,7 +70,11 @@ public static class PcTweakNative {
                     if (!interlaced && mode.Width == now.Width && mode.Height == now.Height
                         && mode.BitsPerPel == now.BitsPerPel && mode.Frequency > best) best = mode.Frequency;
                 }
-                result.Add(new Display { Device = info.DeviceName, Width = (int)now.Width, Height = (int)now.Height,
+                // The monitor ID survives driver updates, \\.\DISPLAYn does not.
+                var monitor = new DISPLAY_DEVICE();
+                monitor.Size = Marshal.SizeOf(typeof(DISPLAY_DEVICE));
+                EnumDisplayDevicesW(info.DeviceName, 0, ref monitor, 0);
+                result.Add(new Display { Device = info.DeviceName, Monitor = monitor.DeviceID, Width = (int)now.Width, Height = (int)now.Height,
                     Hz = (int)now.Frequency, MaxHz = (int)best });
             }
             info.Size = Marshal.SizeOf(typeof(DISPLAY_DEVICE));
@@ -174,6 +178,17 @@ function Set-PowerPlan([string]$Guid) {
     if ($LASTEXITCODE -ne 0) { throw "powercfg meldet Fehler $LASTEXITCODE" }
 }
 
+function Test-Battery {
+    Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus -eq 'Offline'
+}
+
+function Read-Key([string]$Prompt) {
+    # Drops keys pressed while the script was busy, so nobody confirms a question unseen.
+    try { $Host.UI.RawUI.FlushInputBuffer() } catch { }
+    Read-Host $Prompt
+}
+
 function Test-BitLocker {
     try {
         $volume = Get-CimInstance Win32_EncryptableVolume -Namespace root/cimv2/Security/MicrosoftVolumeEncryption `
@@ -199,8 +214,7 @@ function Invoke-Tweaks {
     $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
     $gpus = @(Get-CimInstance Win32_VideoController)
     $ramGb = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
-    Add-Type -AssemblyName System.Windows.Forms
-    $onBattery = [System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus -eq 'Offline'
+    $onBattery = Test-Battery
     $dualCcdX3d = $cpu -match 'Ryzen 9 \d{4}H?X3D'
 
     Write-Host "  $($cpu.Trim()) | $(($gpus.Name | Select-Object -Unique) -join ' + ') | $([math]::Round($ramGb)) GB RAM`n"
@@ -211,7 +225,7 @@ function Invoke-Tweaks {
         $changed = $false
         foreach ($display in [PcTweakNative]::GetDisplays()) {
             if ($display.MaxHz -le $display.Hz + 1) { continue }
-            Save-Original 'Hz' $display.Device $display
+            Save-Original 'Hz' $display.Monitor $display
             $code = [PcTweakNative]::SetHz($display.Device, $display.Width, $display.Height, $display.MaxHz, $false)
             if ($code -ne 0) {
                 Write-Host "      $($display.MaxHz) Hz abgelehnt, Code $code" -ForegroundColor Yellow
@@ -326,7 +340,7 @@ function Invoke-Tweaks {
     }
 
     Step 'Reparatur: erzwungener HPET-Timer' {
-        $forced = @(bcdedit /enum '{current}') -match '^useplatformclock\s+(?!No\b|Nein\b)\S'
+        $forced = @(bcdedit /enum '{current}') -match '^useplatformclock\s+(Yes|Ja)\b'
         if (-not $forced) { return $false }
         if (Test-BitLocker) { return 'BitLocker aktiv, Boot-Einstellungen bleiben unberührt' }
         Save-Original 'Hpet' 'useplatformclock' $true
@@ -335,7 +349,7 @@ function Invoke-Tweaks {
         $true
     }
 
-    $Run.Hints = @(Get-Hints $gpus)
+    try { $Run.Hints = @(Get-Hints $gpus) } catch { }
 }
 
 function Get-Hints($Gpus) {
@@ -390,13 +404,20 @@ function Invoke-Undo {
                     }
                 }
                 'Plan' { Set-PowerPlan $data }
-                'PowerMode' { [PcTweakNative]::SetPowerMode($data) }
+                'PowerMode' {
+                    # Windows keeps one mode for mains and one for battery; only the mains one was changed.
+                    if (Test-Battery) { throw 'Netzteil anstecken' }
+                    [PcTweakNative]::SetPowerMode($data)
+                }
                 'Hz' {
-                    $code = [PcTweakNative]::SetHz($data.Device, $data.Width, $data.Height, $data.Hz, $true)
-                    # -100: monitor unplugged or resolution changed since, so there is nothing to restore.
-                    if ($code -notin 0, -100) { throw "Monitor-Fehler $code" }
+                    $display = [PcTweakNative]::GetDisplays() | Where-Object Monitor -eq $data.Monitor | Select-Object -First 1
+                    if (-not $display) { throw 'Monitor nicht angeschlossen' }
+                    $code = [PcTweakNative]::SetHz($display.Device, $data.Width, $data.Height, $data.Hz, $true)
+                    if ($code -eq -100) { throw "Auflösung zuerst auf $($data.Width) x $($data.Height) stellen" }
+                    if ($code -ne 0) { throw "Monitor-Fehler $code" }
                 }
                 'Hpet' {
+                    if (Test-BitLocker) { throw 'BitLocker aktiv' }
                     bcdedit /set '{current}' useplatformclock true | Out-Null
                     if ($LASTEXITCODE -ne 0) { throw "bcdedit meldet Fehler $LASTEXITCODE" }
                 }
@@ -433,19 +454,19 @@ function Invoke-Main {
     # Program Files: only admins can write there, so nobody can plant a forged backup.
     $BackupFile = "$env:ProgramFiles\pc-tweak\backup.json"
     $Run = @{ Changed = 0; Displays = New-Object Collections.ArrayList; Hints = @() }
-    Add-Type -TypeDefinition $NativeCode
+    Add-Type -TypeDefinition $NativeCode -IgnoreWarnings
 
     Write-Host "`n  PC-TWEAK`n" -ForegroundColor Cyan
     $undo = $false
     if (Test-Path $BackupFile) {
-        $undo = (Read-Host '  Schon getweakt. Enter = nochmal prüfen, Z + Enter = alles zurücksetzen') -match '^\s*z'
+        $undo = (Read-Key '  Schon getweakt. Enter = nochmal prüfen, Z + Enter = alles zurücksetzen') -match '^\s*z'
     } else {
         Write-Host '  Wiederherstellungspunkt wird erstellt, kurz warten ...' -ForegroundColor DarkGray
         try { Checkpoint-Computer 'pc-tweak' -RestorePointType MODIFY_SETTINGS -WarningAction SilentlyContinue } catch { }
     }
     if ($undo) {
         Invoke-Undo
-        $done = if (Test-Path $BackupFile) { 'Nicht alles ließ sich zurücksetzen. Nach dem Neustart nochmal versuchen.' } else { 'Alles zurückgesetzt.' }
+        $done = if (Test-Path $BackupFile) { 'Nicht alles ließ sich zurücksetzen. Gelbe Hinweise beachten, dann nochmal versuchen.' } else { 'Alles zurückgesetzt.' }
     } else {
         Invoke-Tweaks
         $done = "Fertig: $($Run.Changed) Änderungen. Rückgängig machen: gleichen Befehl nochmal starten, dann Z."
@@ -458,14 +479,16 @@ function Invoke-Main {
     }
     Write-Host "`n  $done" -ForegroundColor Green
     if ($Run.Changed -eq 0) {
-        Read-Host '  Enter = schließen' | Out-Null
+        Read-Key '  Enter = schließen' | Out-Null
         return
     }
-    Read-Host '  Offene Sachen speichern. Enter = PC neu starten' | Out-Null
-    # Pressing Enter proves that the picture is visible, so the new refresh rate can become permanent.
-    foreach ($display in $Run.Displays) {
-        [void][PcTweakNative]::SetHz($display.Device, $display.Width, $display.Height, $display.MaxHz, $true)
+    # Needs an explicit J: a blind Enter in front of a black monitor must not make the new rate permanent.
+    if ($Run.Displays.Count -and (Read-Key '  Zeigen alle Monitore ein normales Bild? J + Enter = neue Hz behalten') -match '^\s*j') {
+        foreach ($display in $Run.Displays) {
+            [void][PcTweakNative]::SetHz($display.Device, $display.Width, $display.Height, $display.MaxHz, $true)
+        }
     }
+    Read-Key '  Offene Sachen speichern. Enter = PC neu starten' | Out-Null
     Restart-Computer -Force
 }
 

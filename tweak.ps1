@@ -526,7 +526,6 @@ function Invoke-Undo {
                     if ($LASTEXITCODE -ne 0) { throw "bcdedit meldet Fehler $LASTEXITCODE" }
                 }
             }
-            Write-Host "  [+] $($entry.Id)" -ForegroundColor Green
         } catch {
             Write-Host "  [!] $($entry.Id) ($($_.Exception.Message))" -ForegroundColor Yellow
             $failed = @($entry) + $failed
@@ -572,7 +571,7 @@ function Invoke-Main {
     }
     if ($undo) {
         Invoke-Undo
-        $done = if (Test-Path $BackupFile) { 'Nicht alles ließ sich zurücksetzen. Gelbe Hinweise beachten, dann nochmal versuchen.' } else { 'Alles zurückgesetzt.' }
+        $done = if (Test-Path $BackupFile) { 'Nicht alles ließ sich zurücksetzen. Gelbe Hinweise beachten, dann nochmal versuchen.' } else { "Alles zurückgesetzt: $($Run.Changed) Einstellungen." }
     } else {
         Invoke-Tweaks
         $done = "Fertig: $($Run.Changed) Änderungen. Rückgängig machen: gleichen Befehl nochmal starten, dann Z."

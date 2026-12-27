@@ -140,7 +140,8 @@ function Connect-FastDisplay {
 
 function Wait-Desktop {
     while (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Sleep 1 }
-    # Windows delays autostart programs, so give them time to show up.
+    # Windows 11 starts autostart programs late and one by one. Discord is never switched off, so it marks the phase.
+    for ($i = 0; $i -lt 60 -and -not (Test-Path "$dir\Discord.started"); $i++) { Start-Sleep 5 }
     Start-Sleep 45
 }
 

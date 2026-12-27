@@ -169,6 +169,81 @@ public static class PcTweakNative {
         } finally { Marshal.FreeHGlobal(setting); }
         return old;
     }
+
+    // Slots are positions in AMD's public interface tables, unchanged since SDK 1.0: github.com/GPUOpen-LibrariesAndSDKs/ADLX
+    [DllImport("amdadlx64.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern int ADLXQueryFullVersion(out ulong version);
+    [DllImport("amdadlx64.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern int ADLXInitialize(ulong version, out IntPtr system);
+    [DllImport("amdadlx64.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern int ADLXTerminate();
+    delegate int AmdCall(IntPtr self);
+    delegate int AmdGet(IntPtr self, out IntPtr result);
+    delegate int AmdAt(IntPtr self, uint index, out IntPtr result);
+    delegate int AmdFor(IntPtr self, IntPtr gpu, out IntPtr result);
+    delegate int AmdCast(IntPtr self, [MarshalAs(UnmanagedType.LPWStr)] string id, out IntPtr result);
+    delegate int AmdIs(IntPtr self, out byte result);
+    delegate int AmdLevel(IntPtr self, out int result);
+    delegate int AmdSet(IntPtr self, byte value);
+
+    static T Amd<T>(IntPtr item, int slot) where T : class {
+        return Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(Marshal.ReadIntPtr(item), slot * IntPtr.Size), typeof(T)) as T;
+    }
+
+    // 0 to 2 mean done or already done.
+    static void AmdCheck(int status) {
+        if (status > 2) throw new InvalidOperationException("AMD-Treiber meldet Fehler " + status);
+    }
+
+    // Without cards: returns those where Anti-Lag is off and may go on. With cards: switches it there.
+    public static string[] AntiLag(string[] cards, bool on) {
+        var found = new System.Collections.Generic.List<string>();
+        var held = new System.Collections.Generic.List<IntPtr>();
+        ulong version;
+        IntPtr system, gpus, services;
+        AmdCheck(ADLXQueryFullVersion(out version));
+        if (version >> 48 > 2) throw new NotSupportedException("AMD-Treiber ist neuer als dieses Script");
+        AmdCheck(ADLXInitialize(version, out system));
+        try {
+            AmdCheck(Amd<AmdGet>(system, 1)(system, out gpus));
+            held.Add(gpus);
+            AmdCheck(Amd<AmdGet>(system, 7)(system, out services));
+            held.Add(services);
+            int count = Amd<AmdCall>(gpus, 3)(gpus);
+            for (uint i = 0; i < count; i++) {
+                IntPtr gpu, name, antiLag, plus, chill;
+                byte yes;
+                int level;
+                AmdCheck(Amd<AmdAt>(gpus, 11)(gpus, i, out gpu));
+                held.Add(gpu);
+                AmdCheck(Amd<AmdGet>(gpu, 9)(gpu, out name));
+                string card = Marshal.PtrToStringAnsi(name);
+                if (cards != null && Array.IndexOf(cards, card) < 0) continue;
+                if (Amd<AmdFor>(services, 3)(services, gpu, out antiLag) > 2) continue;
+                held.Add(antiLag);
+                if (cards != null) { AmdCheck(Amd<AmdSet>(antiLag, 5)(antiLag, (byte)(on ? 1 : 0))); continue; }
+                if (Amd<AmdIs>(antiLag, 3)(antiLag, out yes) > 2 || yes == 0) continue;
+                AmdCheck(Amd<AmdIs>(antiLag, 4)(antiLag, out yes));
+                if (yes != 0) continue;
+                // Anti-Lag+ once got players banned, so only the plain version is ever switched on.
+                if (Amd<AmdCast>(antiLag, 2)(antiLag, "IADLX3DAntiLag1", out plus) <= 2) {
+                    held.Add(plus);
+                    AmdCheck(Amd<AmdLevel>(plus, 6)(plus, out level));
+                    if (level != 0) continue;
+                }
+                // Anti-Lag would switch off Radeon Chill, which somebody set up on purpose.
+                if (Amd<AmdFor>(services, 4)(services, gpu, out chill) <= 2) {
+                    held.Add(chill);
+                    if (Amd<AmdIs>(chill, 4)(chill, out yes) <= 2 && yes != 0) continue;
+                }
+                found.Add(card);
+            }
+        } finally {
+            foreach (var item in held) Amd<AmdCall>(item, 1)(item);
+            ADLXTerminate();
+        }
+        return found.ToArray();
+    }
 }
 '@
 
@@ -313,6 +388,7 @@ function Invoke-Tweaks {
     $steam = (Get-Reg 'HKLM\SOFTWARE\WOW6432Node\Valve\Steam' 'InstallPath').Value
     $fortnite = "$localAppData\FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini"
     $nvidia = [bool]($gpus.Name -match 'NVIDIA')
+    $amd = [bool]($gpus.Name -match 'AMD|Radeon')
 
     Write-Host "  $($cpu.Trim()) | $(($gpus.Name | Select-Object -Unique) -join ' + ') | $([math]::Round($ramGb)) GB RAM`n"
 
@@ -421,7 +497,16 @@ function Invoke-Tweaks {
         $true
     }
 
-    Step 'Spiele: VSync und 60-FPS-Grenzen aus, NVIDIA Reflex an' {
+    Step 'AMD-Treiber: Anti-Lag an' {
+        if (-not $amd -or -not (Test-Path "$env:SystemRoot\System32\amdadlx64.dll")) { return 'keine AMD-Karte' }
+        $cards = @([PcTweakNative]::AntiLag($null, $true))
+        if (-not $cards) { return 'schon an oder nicht möglich' }
+        Save-Original 'AntiLag' 'cards' ([pscustomobject]@{ Cards = $cards })
+        [void][PcTweakNative]::AntiLag($cards, $true)
+        $true
+    }
+
+    Step 'Spiele: VSync und 60-FPS-Grenzen aus, Reflex oder Anti-Lag an' {
         $hz = [int]([PcTweakNative]::GetDisplays() | Measure-Object Hz -Maximum).Maximum
         $unreal = '^\[[^\]\r\n]*UserSettings\](?:(?!^\[).)*?^'
         # Each rule: name, regex in front of the value, regex for a bad value, good value.
@@ -448,7 +533,9 @@ function Invoke-Tweaks {
                 @('Reflex an', '^NVReflex=', '^0$', '1')) },
             @{ Name = 'Battlefield 6'; Process = 'bf6*'; Files = "$documents\Battlefield 6\settings\PROFSAVE_profile", "$documents\Battlefield 6\settings\*\PROFSAVE_profile"; Rules = @(
                 @('VSync aus', '^GstRender\.VSyncMode ', '^[1-9]$', '0'),
-                @('Reflex an', '^GstRender\.NvidiaLowLatency ', '^0$', '1')) },
+                @('Reflex an', '^GstRender\.NvidiaLowLatency ', '^0$', '1'),
+                @('Anti-Lag an', '^GstRender\.AMDLowLatency ', '^0$', '1'),
+                @('XeLL an', '^GstRender\.IntelLowLatency ', '^0$', '1')) },
             @{ Name = 'Rocket League'; Process = 'RocketLeague'; Files = "$documents\My Games\Rocket League\TAGame\Config\TASystemSettings.ini"
                 Rules = @(, @('VSync aus', '^\[SystemSettings\](?:(?!^\[).)*?^UseVsync=', '^True$', 'False')) },
             @{ Name = 'Minecraft'; Process = 'Minecraft*'; Files = "$userFolder\AppData\Roaming\.minecraft\options.txt"; Rules = @(
@@ -469,7 +556,8 @@ function Invoke-Tweaks {
                 $title = if ($game.Name) { $game.Name } else { $file.FullName.Substring($localAppData.Length + 1).Split('\')[0] -replace 'Game$' }
                 foreach ($rule in $game.Rules) {
                     $what, $prefix, $bad, $good = $rule
-                    if (($what -match '^Reflex' -and -not $nvidia) -or ($what -match '^FPS' -and $hz -le 61) -or
+                    if (($what -match '^Reflex' -and -not $nvidia) -or ($what -match '^Anti-Lag' -and -not $amd) -or
+                        ($what -match '^XeLL' -and -not ($gpus.Name -match 'Arc')) -or ($what -match '^FPS' -and $hz -le 61) -or
                         ($what -match '^Leistung' -and -not $maxFps)) { continue }
                     try {
                         $value = Edit-Game $file.FullName $game.Process $prefix
@@ -613,6 +701,15 @@ function Get-Hints([string]$Cpu, $Gpus) {
         (& $smi -q -d MEMORY | Out-String) -match 'BAR1 Memory Usage\s+Total\s+:\s+(\d+) MiB' -and [int]$Matches[1] -le 256) {
         'Resizable BAR ist aus. Im BIOS einschalten: bringt in vielen Spielen etwas mehr FPS.'
     }
+    $card = $discrete | Where-Object { $_.PNPDeviceID -and $_.Name -match 'RX [679]\d{3}|Arc' } | Select-Object -First 1
+    if ($isDesktop -and $card) { try {
+        $device = Get-CimInstance Win32_PnPEntity -Filter "DeviceID='$($card.PNPDeviceID.Replace('\', '\\'))'"
+        $window = Get-CimAssociatedInstance -InputObject $device -ResultClassName Win32_DeviceMemoryAddress |
+            ForEach-Object { $_.EndingAddress - $_.StartingAddress + 1 } | Measure-Object -Maximum
+        if ($window.Maximum -eq 256MB) {
+            "Resizable BAR ist aus. Im BIOS einschalten: $(if ($card.Name -match 'Arc') { 'Intel Arc verliert sonst bis zu ein Viertel der FPS.' } else { 'bringt in vielen Spielen etwas mehr FPS.' })"
+        }
+    } catch { } }
 
     # Older builds lack the branch prediction fix for Ryzen (KB5041587).
     $windows = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
@@ -647,7 +744,8 @@ function Get-Hints([string]$Cpu, $Gpus) {
         }
     } catch { }
     if ($Gpus.Name -match 'GeForce') { 'NVIDIA Reflex in jedem Spiel einschalten, das es anbietet: senkt die Eingabe-Latenz am stärksten.' }
-    if ($Gpus.Name -match 'Radeon RX') { 'Radeon Anti-Lag in der AMD Software einschalten: senkt die Eingabe-Latenz.' }
+    if ($Gpus.Name -match 'Radeon RX') { 'AMD Anti-Lag 2 in jedem Spiel einschalten, das es anbietet, z. B. CS2: senkt die Eingabe-Latenz.' }
+    if ($Gpus.Name -match 'Arc') { 'Intel XeLL in jedem Spiel einschalten, das es anbietet. Den "Low Latency Mode" im Intel-Treiber auslassen: Er kann viele FPS kosten.' }
     if (Test-Path "$localAppData\Discord") {
         'Discord: Spiel-Overlay ausschalten, wenn es niemand braucht. Hardwarebeschleunigung nur bei Rucklern ausschalten.'
     }
@@ -698,6 +796,7 @@ function Invoke-Undo {
                 # Written by versions before 2027.
                 'Fortnite' { if (Test-Path $data.File) { [void](Edit-Game $data.File 'FortniteClient*' "^\[/Script/FortniteGame\.FortGameUserSettings\](?:(?!^\[).)*?^$($data.Name)=" $data.Value) } }
                 'Nvidia' { [void][PcTweakNative]::Nvidia($data.Ids, $data.Values) }
+                'AntiLag' { [void][PcTweakNative]::AntiLag($data.Cards, $false) }
                 'Hpet' {
                     if (Test-BitLocker) { throw 'BitLocker aktiv' }
                     bcdedit /set '{current}' useplatformclock true | Out-Null

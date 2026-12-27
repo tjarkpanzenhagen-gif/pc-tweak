@@ -228,6 +228,12 @@ try {
             Assert (-not (Get-CimInstance Win32_PageFileUsage)) 'setup: PC has no page file'
             Write-Host "mouse: $([Pc]::Mouse())"
             Assert ([Pc]::Mouse() -eq '6 10 1') 'setup: Windows runs with mouse acceleration'
+            # The Resizable BAR hint reads the memory window of the graphics card this way.
+            $id = (Get-CimInstance Win32_VideoController | Where-Object PNPDeviceID -like 'PCI*' | Select-Object -First 1).PNPDeviceID
+            $card = Get-CimInstance Win32_PnPEntity -Filter "DeviceID='$($id.Replace('\', '\\'))'"
+            $windows = Get-CimAssociatedInstance -InputObject $card -ResultClassName Win32_DeviceMemoryAddress
+            Write-Host "graphics card: $id, windows: $(($windows | ForEach-Object { ($_.EndingAddress - $_.StartingAddress + 1) / 1MB }) -join ', ') MB"
+            Assert $windows 'setup: memory window of the graphics card is readable'
             Remove-Item "$dir\*.started"
             $before = Read-State
             Save-Json $before 'before'

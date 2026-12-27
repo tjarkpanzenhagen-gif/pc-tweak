@@ -21,6 +21,7 @@ function Get-CimInstance($ClassName, $Namespace, $Filter) {
     if ($global:Hardware -and $global:Hardware.ContainsKey($ClassName)) { return $global:Hardware[$ClassName] }
     CimCmdlets\Get-CimInstance @PSBoundParameters
 }
+function Get-CimAssociatedInstance($InputObject, $ResultClassName) { $global:Hardware[$ResultClassName] }
 
 $source = Invoke-RestMethod $env:TWEAK_URL
 $backup = "$env:ProgramFiles\pc-tweak\backup.json"
@@ -36,7 +37,7 @@ Import-Native $source
 if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
     & "$PSScriptRoot\monitor.ps1"
     Assert (Get-FastDisplay) 'setup: virtual 240 Hz monitor present'
-    & "$PSScriptRoot\nvapi.ps1"
+    & "$PSScriptRoot\drivers.ps1"
 }
 Set-BadState
 # Planted link: an admin script must not write through it.
@@ -103,12 +104,17 @@ $hog = Start-Process "$env:TEMP\hog.exe" '-NoProfile -Command while (1) { }' -Pa
 # NVIDIA's settings: the user once allowed three frames in the queue.
 $driver = "$env:TEMP\nvidia.txt"
 if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') { Set-Content $driver '7ba09e=3', '1057eb71=1' }
+# AMD cards: supported, Anti-Lag on, Chill on, Anti-Lag+ chosen. Only the first two may change.
+$amdDriver = "$env:TEMP\amd.txt"
+$amdCards = '1000 1000 1010 1001 0000 1100'
+Set-Content $amdDriver $amdCards
 $global:MaxFps = 'J'
 $output = Invoke-Tweak
 $global:MaxFps = ''
 Stop-Process $hog
 if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
     Assert (((Get-Content $driver) -join ' ') -eq '5f543=1 7ba09e=1 1057eb71=1') 'NVIDIA driver: low latency on, other setting kept'
+    Assert ((Get-Content $amdDriver) -eq '1100 1100 1010 1001 0000 1100') 'AMD driver: Anti-Lag on, cards with Chill or Anti-Lag+ untouched'
 }
 $state = Read-State
 Assert ($state.Plan -eq '381b4222-f694-41f0-9685-ff5bb260df2e') 'X3D: balanced plan'
@@ -117,7 +123,7 @@ Assert ($state.Hags -eq '2') 'RTX 50: hardware GPU scheduling on'
 Assert ($state.GameGpu -eq 'AutoHDREnable=1;GpuPreference=2;') 'two GPUs: game uses the fast one, other setting kept'
 foreach ($line in 'LatencyTweak2=2', 'PreferredFeatureLevel=es31', 'MeshQuality=0') { Assert ((Get-Content $fortnite) -contains $line) "Fortnite maximum FPS: $line" }
 $text = ($gameFiles | ForEach-Object { [IO.File]::ReadAllText($_[0]) }) -join ''
-foreach ($line in 'ReflexMode = "1"', 'NVReflex=1', 'NvidiaLowLatency 1') { Assert ($text.Contains($line)) "NVIDIA: $line" }
+foreach ($line in 'ReflexMode = "1"', 'NVReflex=1', 'NvidiaLowLatency 1', 'AMDLowLatency 1', 'IntelLowLatency 0') { Assert ($text.Contains($line)) "NVIDIA and AMD: $line" }
 foreach ($hint in 'Grafiktreiber ist von', 'nvidia.com/drivers', 'ngt am Mainboard', 'RAM kann 6000 MT/s', 'Nur ein RAM-Riegel', 'NVIDIA Reflex', 'AMD-Chipsatztreiber fehlt', 'hog braucht im Hintergrund') {
     Assert ($output -match [regex]::Escape($hint)) "hint: $hint"
 }
@@ -127,7 +133,34 @@ Assert ($state.Plan -eq $highPerformance) 'X3D: high performance plan restored'
 foreach ($id in @($before.Keys) -notmatch 'Plan|PowerMode') { Assert ($state[$id] -eq $before[$id]) "X3D: $id restored" }
 if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
     Assert (((Get-Content $driver) -join ' ') -eq '7ba09e=3 1057eb71=1') 'NVIDIA driver: old values restored'
+    Assert ((Get-Content $amdDriver) -eq $amdCards) 'AMD driver: old values restored'
 }
+
+Write-Host '--- simulated PC: Intel Arc without Resizable BAR'
+$global:Hardware = @{
+    Win32_Processor           = [pscustomobject]@{ Name = 'Intel(R) Core(TM) i5-14400F' }
+    Win32_ComputerSystem      = [pscustomobject]@{ TotalPhysicalMemory = 16GB }
+    Win32_Battery             = $null
+    Win32_PhysicalMemory      = @([pscustomobject]@{ ConfiguredClockSpeed = 6000; SMBIOSMemoryType = 34 }) * 2
+    Win32_VideoController     = [pscustomobject]@{ Name = 'Intel(R) Arc(TM) B580 Graphics'; DriverDate = (Get-Date).AddYears(-1); CurrentHorizontalResolution = 1920; PNPDeviceID = 'PCI\VEN_8086&DEV_E20B\1' }
+    Win32_PnPEntity           = [pscustomobject]@{ }
+    Win32_DeviceMemoryAddress = @(
+        [pscustomobject]@{ StartingAddress = [uint64]0xE0000000L; EndingAddress = [uint64]0xEFFFFFFFL },
+        [pscustomobject]@{ StartingAddress = [uint64]0xF0000000L; EndingAddress = [uint64]0xF0FFFFFFL })
+}
+$output = Invoke-Tweak
+$text = ($gameFiles | ForEach-Object { [IO.File]::ReadAllText($_[0]) }) -join ''
+foreach ($line in 'ReflexMode = "0"', 'NvidiaLowLatency 0', 'AMDLowLatency 0', 'IntelLowLatency 1') { Assert ($text.Contains($line)) "Intel: $line" }
+foreach ($hint in 'Intel Arc verliert', 'Intel XeLL', 'intel.com/support') { Assert ($output -match [regex]::Escape($hint)) "Intel hint: $hint" }
+Assert ($output -notmatch 'NVIDIA Reflex|Anti-Lag 2|Mainboard|RAM-Riegel') 'Intel: no wrong hints'
+[void](Invoke-Tweak 'Z')
+
+Write-Host '--- simulated PC: Radeon RX with Resizable BAR'
+$global:Hardware.Win32_VideoController = [pscustomobject]@{ Name = 'AMD Radeon RX 9070 XT'; DriverDate = (Get-Date); CurrentHorizontalResolution = 2560; PNPDeviceID = 'PCI\VEN_1002&DEV_7550\1' }
+$global:Hardware.Win32_DeviceMemoryAddress = [pscustomobject]@{ StartingAddress = [uint64]0x7C00000000L; EndingAddress = [uint64]0x7FFFFFFFFFL }
+$output = Invoke-Tweak
+Assert ($output -match 'Anti-Lag 2' -and $output -notmatch 'Resizable BAR|Intel XeLL|NVIDIA Reflex|Grafiktreiber ist') 'Radeon: right hints only'
+[void](Invoke-Tweak 'Z')
 
 Write-Host '--- backup of the first public version'
 New-Item (Split-Path $backup) -ItemType Directory -Force | Out-Null

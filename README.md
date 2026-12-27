@@ -31,8 +31,9 @@ Vor jeder Änderung wird der alte Wert gesichert. Was schon gut eingestellt ist,
 | Hintergrundaufnahme aus | [Kostet laut Xbox-Team Leistung](https://news.xbox.com/en-us/2016/10/14/tips-on-windows-10-and-game-dvr-optimization). Manuelle Aufnahmen gehen weiter. |
 | Alle Spiele auf der schnellen Grafikkarte | Nur bei PCs und Laptops mit zwei Grafikkarten. Gilt für jedes Spiel, das Windows schon einmal erkannt hat. |
 | VSync aus in Spielen | [VSync erhöht die Eingabe-Latenz](https://www.blurbusters.com/gsync/gsync101-input-lag/). Gilt für Fortnite, Valorant, PUBG, Marvel Rivals und viele andere Unreal-Engine-Spiele, dazu CS2, Apex, Overwatch, Rainbow Six Siege, Battlefield 6, Rocket League und Minecraft. Ohne G-Sync oder FreeSync kann das Bild dafür bei schnellen Bewegungen sichtbar reißen. |
-| NVIDIA Reflex an | In Fortnite, Overwatch, Rainbow Six Siege und Battlefield 6, falls es aus war. |
+| Reflex, Anti-Lag 2 und XeLL an | Falls es aus war, passend zur Grafikkarte: NVIDIA Reflex in Fortnite, Overwatch, Rainbow Six Siege und Battlefield 6, AMD Anti-Lag 2 und Intel XeLL in Battlefield 6. |
 | NVIDIA-Treiber: Modus mit geringer Latenz „Ein“ | [Höchstens ein Bild wartet in der Schlange](https://www.nvidia.com/en-gb/geforce/news/gamescom-2019-game-ready-driver) statt bis zu drei. Wirkt in DirectX-9- und DirectX-11-Spielen, wenn die Grafikkarte bremst. „Ultra“ bleibt unberührt. |
+| AMD-Treiber: Radeon Anti-Lag an | [Rund 2 bis 10 ms weniger Latenz](https://www.techspot.com/article/1879-amd-radeon-anti-lag/), wenn die Grafikkarte bremst. Schaltet nie Anti-Lag+ ein und lässt Karten mit Radeon Chill in Ruhe. |
 | FPS-Grenzen weg | Nur bei Monitoren über 60 Hz: Fortnite von 60 auf Monitor-Hz, [Roblox von 60](https://devforum.roblox.com/t/introducing-the-maximum-framerate-setting/2995965) auf bis zu 240, Minecraft von 120 auf unbegrenzt. |
 | Fortnite auf maximale FPS | Nur nach einem `J`: Leistungsmodus, einfache Modelle, Reflex „Ein + Boost“. Ohne `J` ändert sich an der Grafik nur die Bewegungsunschärfe. |
 | Mausbeschleunigung aus | Gleiche Handbewegung, gleicher Weg. Ändert das Mausgefühl, in Spielen mit eigener Mausabfrage ändert sich nichts. |
@@ -49,10 +50,10 @@ Zum Schluss nennt das Script Bremsen, die nur von Hand lösbar sind, falls sie a
 - Monitor steckt am Mainboard statt an der Grafikkarte
 - XMP/EXPO aus: RAM läuft langsamer, als er laut Typnummer kann, [Messungen bei TechSpot](https://www.techspot.com/review/2866-ddr5-ram-stock-vs-xmp-expo/)
 - Windows 11 zu alt für den [Ryzen-Patch KB5041587](https://www.computerbase.de/2024-08/mehr-fps-in-spielen-ryzen-optimierungen-per-patch-auch-fuer-windows-11-23h2/)
-- Resizable BAR aus: bringt je nach Spiel wenig bis viel, [Messungen bei TechPowerUp](https://techpowerup.com/review/nvidia-pci-express-resizable-bar-performance-test/27.html)
+- Resizable BAR aus: bringt je nach Spiel wenig bis viel, [Messungen bei TechPowerUp](https://techpowerup.com/review/nvidia-pci-express-resizable-bar-performance-test/27.html). Eine [Intel Arc A770 verliert ohne 20 bis 24 %](https://www.tomshardware.com/news/arc-a770-loses-25-percent-performance-without-resizable-bar).
 - Programme, die im Hintergrund gerade CPU fressen, mit Name und Prozent
 - Grafikkarte im falschen Steckplatz, Laptop ohne direkten Grafikmodus (MUX), fehlender AMD-Chipsatztreiber beim Ryzen 9 X3D
-- NVIDIA Reflex oder Radeon Anti-Lag nutzen, Discord-Overlay aus
+- NVIDIA Reflex, AMD Anti-Lag 2 oder Intel XeLL in den Spielen nutzen, Discord-Overlay aus
 - alter oder fehlender Grafiktreiber, nur ein RAM-Riegel, volles Laufwerk, Festplatte statt SSD, WLAN statt LAN
 
 ## Was absichtlich fehlt
@@ -65,6 +66,8 @@ Zum Schluss nennt das Script Bremsen, die nur von Hand lösbar sind, falls sie a
 | Hardwarebeschleunigung in Discord, Steam oder Spotify umschalten | Kann helfen oder schaden. In einem [Test mit Discord](https://www.technewstoday.com/discord-hardware-acceleration/) liefen die meisten Spiele ohne schneller, CS:GO und Valorant etwas langsamer. Lohnt sich nur bei Rucklern. |
 | Fortnite „Gestreamte Inhalte vorab herunterladen“ | [Epic hat die Option entfernt](https://www.epicgames.com/help/fortnite-battle-royale-c-202300000001636/technical-support-c-202300000001719/fortnite-a202300000080378). |
 | NVIDIA „Maximale Leistung bevorzugen“ | Kostet dauerhaft Strom und Lüfterlärm. Kein unabhängiger Test mit klarem Gewinn gefunden. |
+| Intel „Low Latency Mode“ im Treiber | Ein Nutzer meldet [CS2 mit 30 statt 120 FPS](https://community.intel.com/t5/Intel-Arc-Discrete-Graphics/huge-fps-drop-when-enable-LL/m-p/1735473), Intel untersucht es. |
+| AMD Anti-Lag+ | Hat in CS2 [zu Sperren geführt](https://www.pcgamer.com/amd-yeets-its-latest-gpu-driver-in-response-to-anti-lag-causing-bans-in-counter-strike-2). |
 | MSI-Modus für die Grafikkarte erzwingen | Keine Messung mit spürbarem Gewinn gefunden. Geht es schief, bleibt der Bildschirm schwarz. |
 | VSync in GTA V, LoL und Call of Duty | Selbst im Spiel ausschalten. GTA V kann mit sehr hohen FPS ruckeln, bei den anderen ist das Dateiformat nicht verlässlich genug. |
 | `SystemResponsiveness=0` | Mythos. [Windows macht aus Werten unter 10 wieder 20](https://learn.microsoft.com/en-us/windows/win32/procthread/multimedia-class-scheduler-service). |
@@ -74,5 +77,5 @@ Zum Schluss nennt das Script Bremsen, die nur von Hand lösbar sind, falls sie a
 
 `tweak.ps1` auf `main` läuft sofort auf jedem PC, der den Befehl startet. Änderungen deshalb erst auf einem Branch testen und nur bei grünen Tests nach `main` übernehmen.
 
-- **`test`** (rund 1 Minute): verstellt Windows Server 2022, Server 2025 und Windows 11 ARM absichtlich, startet das Script und prüft Tweaks, zweiten Lauf und Zurücksetzen. Enthält einen virtuellen 240-Hz-Monitor, nachgebaute Einstellungsdateien der Spiele, einen Ersatz für NVIDIAs Treiber-Bibliothek (gebaut mit [NVIDIAs offiziellem Header](https://github.com/NVIDIA/nvapi)) und simulierte PCs (Ryzen 9 X3D mit RTX 5090, Laptop mit RTX 4070).
+- **`test`** (rund 1 Minute): verstellt Windows Server 2022, Server 2025 und Windows 11 ARM absichtlich, startet das Script und prüft Tweaks, zweiten Lauf und Zurücksetzen. Enthält einen virtuellen 240-Hz-Monitor, nachgebaute Einstellungsdateien der Spiele, einen Ersatz für die Treiber-Bibliotheken von NVIDIA und AMD (gebaut mit den offiziellen Headern von [NVIDIA](https://github.com/NVIDIA/nvapi) und [AMD](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX)) und simulierte PCs (Ryzen 9 X3D mit RTX 5090, Laptop mit RTX 4070, Intel Arc B580, Radeon RX 9070 XT).
 - **`real-pc`** (nur bei Pull Requests, dauert länger): installiert Windows 11 und Windows 10 (x64) in einer VM und bedient das Script wie ein Mensch: Fenster öffnen, einfügen, Admin-Rechte, Neustart. Danach prüft es, ob alles den Neustart überlebt hat, und setzt alles zurück.

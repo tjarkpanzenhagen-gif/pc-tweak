@@ -1,7 +1,7 @@
 name: test
 on:
   push:
-    paths: [tweak.ps1, tests/*.ps1, .github/workflows/test.yml]
+    paths: [tweak.ps1, tests/*, .github/workflows/test.yml]
 permissions:
   contents: read
 jobs:

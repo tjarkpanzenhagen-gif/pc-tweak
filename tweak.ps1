@@ -289,8 +289,8 @@ function Invoke-Tweaks {
     }
 
     Step 'Launcher und Updater nicht mehr im Autostart' {
-        $unneeded = '^(Steam|EpicGamesLauncher|EADM|EALauncher|GogGalaxy|RiotClient|Battle\.net|Ubisoft.*|Spotify|Skype.*|' +
-            'com\.squirrel\.Teams\.Teams|MicrosoftEdgeAutoLaunch_.*|GoogleChromeAutoLaunch_.*|Opera.*|CCleaner.*|' +
+        $unneeded = '^(Steam|EpicGamesLauncher|EADM|EALauncher|GogGalaxy|RiotClient|Battle\.net|Ubisoft.*|Spotify|' +
+            'MicrosoftEdgeAutoLaunch_.*|GoogleChromeAutoLaunch_.*|Opera.*|CCleaner.*|' +
             'AdobeAAMUpdater.*|SunJavaUpdateSched|iTunesHelper)$'
         $approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
         $sources = @(
@@ -312,6 +312,20 @@ function Invoke-Tweaks {
                 }
             }
             $key.Close()
+        }
+
+        $packages = "HKU\$UserSid\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData"
+        $key = Open-RegKey $packages
+        $names = if ($key) { $key.GetSubKeyNames() -match '^(SpotifyAB\.SpotifyMusic|Microsoft\.GamingApp|Microsoft\.Copilot)_' }
+        foreach ($name in $names) {
+            foreach ($task in $key.OpenSubKey($name).GetSubKeyNames()) {
+                # State 2 = on, 1 = switched off by the user.
+                $state = Get-Reg "$packages\$name\$task" 'State'
+                if ($state -and $state.Value -eq 2 -and (Set-Reg "$packages\$name\$task" 'State' 'DWord' 1)) {
+                    Write-Host "      $(($name -split '[._]')[1])" -ForegroundColor Green
+                    $changed = $true
+                }
+            }
         }
         $changed
     }
@@ -349,10 +363,10 @@ function Invoke-Tweaks {
         $true
     }
 
-    try { $Run.Hints = @(Get-Hints $gpus) } catch { }
+    try { $Run.Hints = @(Get-Hints $cpu $gpus) } catch { }
 }
 
-function Get-Hints($Gpus) {
+function Get-Hints([string]$Cpu, $Gpus) {
     $isDesktop = -not (Get-CimInstance Win32_Battery)
     $discrete = @($Gpus | Where-Object { $_.Name -match 'GeForce|Radeon RX|Arc.* [AB]\d{3}' })
 
@@ -365,6 +379,19 @@ function Get-Hints($Gpus) {
     }
     if ($isDesktop -and $discrete -and -not ($discrete | Where-Object CurrentHorizontalResolution)) {
         'Monitor hängt am Mainboard statt an der Grafikkarte. Kabel umstecken: riesiger FPS-Gewinn.'
+    }
+
+    # Resizable BAR is off when the CPU sees only the classic 256 MiB window of the card.
+    $smi = "$env:SystemRoot\System32\nvidia-smi.exe"
+    if ($Gpus.Name -match 'RTX [345]0\d0' -and (Test-Path $smi) -and
+        (& $smi -q -d MEMORY | Out-String) -match 'BAR1 Memory Usage\s+Total\s+:\s+(\d+) MiB' -and [int]$Matches[1] -le 256) {
+        'Resizable BAR ist aus. Im BIOS einschalten: im Schnitt 2 bis 4 % mehr FPS.'
+    }
+
+    # Older builds lack the branch prediction fix for Ryzen (KB5041587).
+    $windows = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    if ($Cpu -match 'Ryzen' -and (Get-Reg $windows 'CurrentBuildNumber').Value -in '22621', '22631' -and (Get-Reg $windows 'UBR').Value -lt 4112) {
+        'Windows ist veraltet. Windows Update ausführen: bringt Ryzen ab Serie 5000 bis zu 11 % mehr FPS.'
     }
 
     $ram = @(Get-CimInstance Win32_PhysicalMemory)
@@ -385,6 +412,7 @@ function Get-Hints($Gpus) {
             'Internet läuft über WLAN. Ein LAN-Kabel senkt Ping und Aussetzer.'
         }
     } catch { }
+    if ($Gpus.Name -match 'GeForce') { 'NVIDIA Reflex in jedem Spiel einschalten, das es anbietet: senkt die Eingabe-Latenz am stärksten.' }
 }
 
 function Invoke-Undo {

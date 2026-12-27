@@ -667,7 +667,8 @@ function Invoke-Tweaks {
         $true
     }
 
-    try { $Run.Hints = @(Get-Hints $cpu $gpus) } catch { }
+    # Streamed, so one failing check cannot swallow the hints before it.
+    try { Get-Hints $cpu $gpus | ForEach-Object { $Run.Hints += $_ } } catch { }
 }
 
 function Get-Hints([string]$Cpu, $Gpus) {
@@ -686,7 +687,7 @@ function Get-Hints([string]$Cpu, $Gpus) {
         else { 'Das Bild läuft über die Sparsam-Grafik. Falls vorhanden, im Programm des Laptop-Herstellers "dGPU", "Ultimate" oder "MUX" einschalten: mehr FPS.' }
     }
     foreach ($gpu in $(if ($isDesktop) { $discrete | Where-Object PNPDeviceID })) {
-        $lanes = foreach ($name in 'CurrentLinkWidth', 'MaxLinkWidth') { (Get-PnpDeviceProperty $gpu.PNPDeviceID -KeyName "DEVPKEY_PciDevice_$name" -ErrorAction SilentlyContinue).Data }
+        $lanes = foreach ($name in 'CurrentLinkWidth', 'MaxLinkWidth') { (Get-PnpDeviceProperty -InstanceId $gpu.PNPDeviceID -KeyName "DEVPKEY_PciDevice_$name" -ErrorAction SilentlyContinue).Data }
         if ($lanes.Count -eq 2 -and $lanes[0] -in 1..4 -and $lanes[1] -ge 8) {
             "Grafikkarte hängt nur an $($lanes[0]) statt $($lanes[1]) PCIe-Leitungen. In den obersten Steckplatz umstecken: mehr FPS."
         }

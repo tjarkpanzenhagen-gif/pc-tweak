@@ -539,7 +539,12 @@ function Invoke-Main {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-    if (-not $UserSid) { $UserSid = $identity.User.Value }
+    if (-not $UserSid) {
+        # A child or guest account opens the admin window with someone else's login. The desktop shows whose settings are meant.
+        $desktop = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe' AND SessionId=$((Get-Process -Id $PID).SessionId)" |
+            Invoke-CimMethod -MethodName GetOwnerSid | Select-Object -ExpandProperty Sid -Unique)
+        $UserSid = if ($desktop.Count -eq 1) { $desktop[0] } else { $identity.User.Value }
+    }
     if ($UserSid -notmatch '^S-1-[\d-]+$') { throw 'Ungültige Benutzer-SID.' }
     if ([Environment]::OSVersion.Version.Build -lt 19041) { throw 'Windows zu alt. Nötig ist Windows 10 Version 2004 oder neuer.' }
 
@@ -552,7 +557,7 @@ function Invoke-Main {
         try {
             Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"$command`""
             Write-Host 'Weiter geht es im neuen Fenster.' -ForegroundColor Cyan
-        } catch { throw 'Ohne Administrator-Rechte geht es nicht. Befehl nochmal starten und "Ja" klicken.' }
+        } catch { throw 'Es fehlen Administrator-Rechte. Rechtsklick auf den Start-Knopf, "Terminal (Administrator)" oder "PowerShell (Administrator)" öffnen und den Befehl dort einfügen.' }
         return
     }
 
@@ -584,7 +589,7 @@ function Invoke-Main {
     }
     Write-Host "`n  $done" -ForegroundColor Green
     if ($Run.Changed -eq 0) {
-        Read-Key '  Enter = schließen' | Out-Null
+        Read-Key '  Enter = fertig' | Out-Null
         return
     }
     # Needs an explicit J: a blind Enter in front of a black monitor must not make the new rate permanent.
@@ -599,5 +604,5 @@ function Invoke-Main {
 
 try { Invoke-Main } catch {
     Write-Host "`n  Abgebrochen: $($_.Exception.Message)" -ForegroundColor Red
-    Read-Host '  Enter = schließen' | Out-Null
+    Read-Host '  Enter = fertig' | Out-Null
 }

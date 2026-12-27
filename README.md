@@ -4,16 +4,19 @@ Ein Befehl, sichere Windows-Tweaks für mehr FPS und weniger Latenz. Für Window
 
 ## Benutzen
 
-1. `Windows-Taste + R` drücken.
-2. Das hier einfügen und Enter drücken:
+1. Rechtsklick auf den Start-Knopf, dann **Terminal (Administrator)** anklicken. Bei Windows 10 heißt es **Windows PowerShell (Administrator)**.
+2. Bei der Windows-Frage auf **Ja** klicken.
+3. Das hier mit `Strg + V` einfügen und Enter drücken:
 
 ```
-powershell "irm https://raw.githubusercontent.com/tjarkpanzenhagen-gif/pc-tweak/main/tweak.ps1 | iex"
+irm https://raw.githubusercontent.com/tjarkpanzenhagen-gif/pc-tweak/main/tweak.ps1 | iex
 ```
 
-3. Bei der Windows-Frage auf **Ja** klicken. Am Ende Enter für den Neustart drücken. Nur wenn sich die Hz geändert haben, fragt das Script vorher, ob alle Monitore ein Bild zeigen.
+4. Am Ende Enter für den Neustart drücken. Nur wenn sich die Hz geändert haben, fragt das Script vorher, ob alle Monitore ein Bild zeigen.
 
 **Rückgängig machen:** gleichen Befehl nochmal starten, dann `Z` und Enter.
+
+Der Weg über `Windows + R` klappt unter Windows 11 oft nicht. Windows sperrt ihn, weil Betrüger ihre Opfer genau so zum Start von Schadsoftware bringen.
 
 ## Was passiert
 
@@ -61,4 +64,4 @@ Zum Schluss nennt das Script Bremsen, die nur von Hand lösbar sind, falls sie a
 `tweak.ps1` auf `main` läuft sofort auf jedem PC, der den Befehl startet. Änderungen deshalb erst auf einem Branch testen und nur bei grünen Tests nach `main` übernehmen.
 
 - **`test`** (rund 1 Minute): verstellt Windows Server 2022, Server 2025 und Windows 11 ARM absichtlich, startet das Script und prüft Tweaks, zweiten Lauf und Zurücksetzen. Enthält einen virtuellen 240-Hz-Monitor und simulierte PCs (Ryzen 9 X3D mit RTX 5090, Laptop mit RTX 4070).
-- **`real-pc`** (nur bei Pull Requests, dauert länger): installiert Windows 11 und Windows 10 (x64) in einer VM und bedient das Script wie ein Mensch: `Windows + R`, einfügen, Admin-Rechte, Neustart. Danach prüft es, ob alles den Neustart überlebt hat, und setzt alles zurück.
+- **`real-pc`** (nur bei Pull Requests, dauert länger): installiert Windows 11 und Windows 10 (x64) in einer VM und bedient das Script wie ein Mensch: Fenster öffnen, einfügen, Admin-Rechte, Neustart. Danach prüft es, ob alles den Neustart überlebt hat, und setzt alles zurück.

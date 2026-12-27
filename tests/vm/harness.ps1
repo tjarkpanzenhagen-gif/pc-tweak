@@ -1,4 +1,4 @@
-# Runs inside a throwaway Windows VM. Uses tweak.ps1 like a person: Win+R, paste, Enter, real UAC, real reboots.
+# Runs inside a throwaway Windows VM. Uses tweak.ps1 like a person: open PowerShell, paste, Enter, real UAC, real reboots.
 $dir = 'C:\OEM'
 . "$dir\state.ps1"
 $ProgressPreference = 'SilentlyContinue'
@@ -57,9 +57,9 @@ public static class Pc {
         } finally { CloseHandle(h); FreeConsole(); }
     }
 
-    public static void WinR() {
-        keybd_event(0x5B, 0, 0, UIntPtr.Zero); keybd_event(0x52, 0, 0, UIntPtr.Zero);
-        keybd_event(0x52, 0, 2, UIntPtr.Zero); keybd_event(0x5B, 0, 2, UIntPtr.Zero);
+    public static void WinX() {
+        keybd_event(0x5B, 0, 0, UIntPtr.Zero); keybd_event(0x58, 0, 0, UIntPtr.Zero);
+        keybd_event(0x58, 0, 2, UIntPtr.Zero); keybd_event(0x5B, 0, 2, UIntPtr.Zero);
     }
 }
 '@
@@ -83,46 +83,79 @@ function Get-TweakProcess {
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object CommandLine -match '-UserSid' | Select-Object -First 1
 }
 
-# Pastes the command into the Run dialog, then answers each prompt once it is on screen.
-function Invoke-Tweak([hashtable]$Answers, [string]$NextStage) {
-    Add-Type -AssemblyName System.Windows.Forms
-    [System.Windows.Forms.Clipboard]::SetText("powershell `"iex ((irm $url) -replace '/main/','/$sha/')`"")
-    [Pc]::WinR()
+# Opens a PowerShell window from the menu behind a right click on the Start button: a = administrator, i = normal.
+function Open-Window([string]$MenuKey) {
+    $before = @(Get-Process powershell).Id
+    [Pc]::WinX()
     Start-Sleep 3
-    [System.Windows.Forms.SendKeys]::SendWait('^a^v')
+    [System.Windows.Forms.SendKeys]::SendWait($MenuKey)
+    for ($i = 0; $i -lt 90; $i++) {
+        Start-Sleep 1
+        $new = Get-Process powershell | Where-Object Id -notin $before | Select-Object -First 1
+        if ($new -and [Pc]::Read($new.Id) -match 'PS [A-Z]:\\[^>]*>\s*$') { return $new.Id }
+    }
+    throw 'FAILED: no PowerShell window opened'
+}
+
+function Send-Command([string]$Command) {
+    [System.Windows.Forms.Clipboard]::SetText($Command)
+    [System.Windows.Forms.SendKeys]::SendWait('^v')
     Start-Sleep 1
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Start-Sleep 3
+}
 
-    $deadline = (Get-Date).AddMinutes(3)
-    while (-not ($process = Get-TweakProcess)) {
-        if ((Get-Date) -gt $deadline) { throw 'FAILED: elevated window never opened' }
-        Start-Sleep 1
+function Show-Defender {
+    try { Get-MpThreatDetection | Format-List InitialDetectionTime, ThreatID, ActionSuccess, Resources | Out-String | Write-Host } catch { }
+    try { Get-MpThreat | Format-List ThreatID, ThreatName | Out-String | Write-Host } catch { }
+}
+
+# Pastes the command into a PowerShell window, then answers each prompt once it is on screen.
+function Invoke-Tweak([hashtable]$Answers, [string]$NextStage, [switch]$NormalWindow) {
+    Add-Type -AssemblyName System.Windows.Forms
+    if ($NormalWindow) {
+        $window = Open-Window 'i'
+        Send-Command "iex ((irm $url) -replace '/main/','/$sha/')"
+        for ($i = 0; $i -lt 60 -and -not ($process = Get-TweakProcess); $i++) { Start-Sleep 1 }
+        if (-not $process) {
+            $text = [Pc]::Read($window)
+            Write-Host "screen:`n$text"
+            Show-Defender
+            Assert ($text -match 'Terminal \(Administrator\)') 'Windows blocks the self-elevation and the script explains the other way'
+            Stop-Process -Id $window -Force
+            return Invoke-Tweak $Answers $NextStage
+        }
+        Write-Host 'ok: script elevated itself from a normal window'
+        $id = $process.ProcessId
+    } else {
+        $window = $id = Open-Window 'a'
+        Send-Command "irm $url | iex"
+        Write-Host 'ok: command pasted into an administrator window'
     }
-    Write-Host 'ok: Run dialog started the script and it elevated itself'
 
     $deadline = (Get-Date).AddMinutes(10)
     $text = ''
     $answered = @{}
-    while (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) {
+    while (Get-Process -Id $id -ErrorAction SilentlyContinue) {
         if ((Get-Date) -gt $deadline) { throw "FAILED: script hangs`n$text" }
         Start-Sleep 2
-        $now = [Pc]::Read($process.ProcessId)
+        $now = [Pc]::Read($id)
         if (-not $now) { continue }
         $text = $now
+        if ($text -match '\[!\]|Abgebrochen') { throw "FAILED: the script reported an error`n$text" }
         $prompt = @($text -split "`r?`n" | Where-Object { $_.Trim() })[-1]
+        if ($prompt -match '^PS [A-Z]:\\[^>]*>\s*$') { break }
         foreach ($pattern in $Answers.Keys) {
             if ($answered[$pattern] -or $prompt -notmatch $pattern) { continue }
             $answered[$pattern] = $true
-            if ($pattern -eq 'PC neu starten') {
-                Write-Host "screen:`n$text"
-                if ($text -match '\[!\]|Abgebrochen') { throw 'FAILED: the script reported an error' }
-                Set-Stage $NextStage
-            }
+            Write-Host "screen:`n$text"
+            if ($pattern -eq 'PC neu starten') { Set-Stage $NextStage }
             Start-Sleep 3
-            [Pc]::Type($process.ProcessId, $Answers[$pattern] + "`r")
+            [Pc]::Type($id, $Answers[$pattern] + "`r")
         }
     }
-    if ($text -match '\[!\]|Abgebrochen') { throw "FAILED: the script reported an error`n$text" }
+    if ($answered.Count -ne $Answers.Count) { throw "FAILED: script ended early`n$text" }
+    Get-Process -Id $window -ErrorAction SilentlyContinue | Stop-Process -Force
     $text
 }
 
@@ -202,8 +235,7 @@ try {
 
             Write-Host '--- second run'
             $hash = (Get-FileHash $backup).Hash
-            $text = Invoke-Tweak @{ 'Schon getweakt' = ''; 'Enter = schlie' = '' }
-            Write-Host "screen:`n$text"
+            $text = Invoke-Tweak @{ 'Schon getweakt' = ''; 'Enter = fertig' = '' } -NormalWindow
             Assert ($text -match 'Nichts zu ') 'second run changes nothing'
             Assert ((Get-FileHash $backup).Hash -eq $hash) 'backup untouched'
 
@@ -222,5 +254,6 @@ try {
 } catch {
     Write-Host ($_ | Out-String)
     Write-Host $_.ScriptStackTrace
+    Show-Defender
     Complete "FAILED: $($_.Exception.Message)"
 }

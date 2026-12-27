@@ -6,6 +6,7 @@ $sha = (Get-Content "$dir\sha.txt" -Raw).Trim()
 $url = "https://raw.githubusercontent.com/tjarkpanzenhagen-gif/pc-tweak/$sha/tweak.ps1"
 $backup = "$env:ProgramFiles\pc-tweak\backup.json"
 $log = "$dir\log.txt"
+Add-Type -AssemblyName System.Windows.Forms
 
 Add-Type -ReferencedAssemblies System.Windows.Forms @'
 using System;
@@ -112,7 +113,6 @@ function Show-Defender {
 
 # Pastes the command into a PowerShell window, then answers each prompt once it is on screen.
 function Invoke-Tweak([hashtable]$Answers, [string]$NextStage, [switch]$NormalWindow) {
-    Add-Type -AssemblyName System.Windows.Forms
     if ($NormalWindow) {
         $window = Open-Window 'i'
         Send-Command "iex ((irm $url) -replace '/main/','/$sha/')"
@@ -221,13 +221,15 @@ try {
             $before = Read-State
             Save-Json $before 'before'
             $before | Out-String | Write-Host
-            [void](Invoke-Tweak @{ 'normales Bild' = 'J'; 'PC neu starten' = '' } 'check')
+            [void](Invoke-Tweak @{ 'maximale FPS' = 'J'; 'normales Bild' = 'J'; 'PC neu starten' = '' } 'check')
         }
         'check' {
             Wait-Desktop
             $after = Read-State
             $after | Out-String | Write-Host
             Assert-Tweaked (Read-Json 'before') $after
+            Assert ((Get-Content $fortnite) -contains 'PreferredFeatureLevel=es31') 'Fortnite: performance mode after a yes'
+            Assert ([System.Windows.Forms.SystemInformation]::MouseSpeed -eq 0) 'after reboot: Windows runs without mouse acceleration'
             Assert (-not (Test-Path "$dir\Steam.started")) 'after reboot: Steam no longer starts'
             Assert (-not (Test-Path "$dir\iTunes.started")) 'after reboot: 32-bit iTunes helper no longer starts'
             Assert (Test-Path "$dir\Discord.started") 'after reboot: Discord still starts'

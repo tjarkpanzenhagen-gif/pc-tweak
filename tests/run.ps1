@@ -7,10 +7,11 @@ if ($bytes[0] -eq 0xEF) { throw 'tweak.ps1 has a BOM, which breaks irm | iex' }
 
 $global:Answer = ''
 $global:Picture = 'J'
+$global:MaxFps = ''
 $global:Restarts = 0
 $global:Hardware = $null
 function Read-Host($Prompt) {
-    $reply = if ($Prompt -match 'Monitore') { $global:Picture } else { $global:Answer }
+    $reply = if ($Prompt -match 'Monitore') { $global:Picture } elseif ($Prompt -match 'maximale FPS') { $global:MaxFps } else { $global:Answer }
     Write-Host "$Prompt : '$reply'"
     $reply
 }
@@ -35,6 +36,7 @@ Import-Native $source
 if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
     & "$PSScriptRoot\monitor.ps1"
     Assert (Get-FastDisplay) 'setup: virtual 240 Hz monitor present'
+    & "$PSScriptRoot\nvapi.ps1"
 }
 Set-BadState
 $before = Read-State
@@ -46,6 +48,7 @@ Write-Host '--- first run'
 $after = Read-State
 $after | Out-String | Write-Host
 Assert-Tweaked $before $after
+Assert ((Get-Content $fortnite) -contains 'PreferredFeatureLevel=sm6') 'Fortnite: graphics stay without a yes'
 Assert ($global:Restarts -eq 1) 'restart requested once'
 
 Write-Host '--- second run'
@@ -81,26 +84,51 @@ $global:Hardware = @{
     Win32_Processor       = [pscustomobject]@{ Name = 'AMD Ryzen 9 9950X3D 16-Core Processor' }
     Win32_ComputerSystem  = [pscustomobject]@{ TotalPhysicalMemory = 32GB }
     Win32_Battery         = $null
-    Win32_PhysicalMemory  = [pscustomobject]@{ ConfiguredClockSpeed = 4800; SMBIOSMemoryType = 34 }
+    Win32_PhysicalMemory  = [pscustomobject]@{ ConfiguredClockSpeed = 4800; SMBIOSMemoryType = 34; PartNumber = 'F5-6000J3038F16G  ' }
     Win32_VideoController = @(
         [pscustomobject]@{ Name = 'NVIDIA GeForce RTX 5090'; DriverDate = (Get-Date).AddYears(-2); CurrentHorizontalResolution = $null },
         [pscustomobject]@{ Name = 'AMD Radeon(TM) Graphics'; DriverDate = (Get-Date); CurrentHorizontalResolution = 2560 }
     )
 }
+# A program that keeps one core busy, outside the Windows folder.
+Copy-Item "$PSHOME\powershell.exe" "$env:TEMP\hog.exe"
+$hog = Start-Process "$env:TEMP\hog.exe" '-NoProfile -Command while (1) { }' -PassThru -WindowStyle Hidden
+# NVIDIA's settings: the user once allowed three frames in the queue.
+$driver = "$env:TEMP\nvidia.txt"
+if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') { Set-Content $driver '7ba09e=3', '1057eb71=1' }
+$global:MaxFps = 'J'
 $output = Invoke-Tweak
+$global:MaxFps = ''
+Stop-Process $hog
+if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
+    Assert (((Get-Content $driver) -join ' ') -eq '5f543=1 7ba09e=1 1057eb71=1') 'NVIDIA driver: low latency on, other setting kept'
+}
 $state = Read-State
 Assert ($state.Plan -eq '381b4222-f694-41f0-9685-ff5bb260df2e') 'X3D: balanced plan'
 Assert ($state.PowerMode -eq $modeBefore) 'X3D: power mode untouched'
 Assert ($state.Hags -eq '2') 'RTX 50: hardware GPU scheduling on'
 Assert ($state.GameGpu -eq 'AutoHDREnable=1;GpuPreference=2;') 'two GPUs: game uses the fast one, other setting kept'
-Assert ((Get-Content $fortnite) -contains 'LatencyTweak2=1') 'NVIDIA: Fortnite Reflex on'
-foreach ($hint in 'Grafiktreiber ist von', 'nvidia.com/drivers', 'ngt am Mainboard', 'uft mit 4800 MT/s', 'Nur ein RAM-Riegel', 'NVIDIA Reflex', 'Fortnite: Rendering-Modus') {
+foreach ($line in 'LatencyTweak2=2', 'PreferredFeatureLevel=es31', 'MeshQuality=0') { Assert ((Get-Content $fortnite) -contains $line) "Fortnite maximum FPS: $line" }
+$text = ($gameFiles | ForEach-Object { [IO.File]::ReadAllText($_[0]) }) -join ''
+foreach ($line in 'ReflexMode = "1"', 'NVReflex=1', 'NvidiaLowLatency 1') { Assert ($text.Contains($line)) "NVIDIA: $line" }
+foreach ($hint in 'Grafiktreiber ist von', 'nvidia.com/drivers', 'ngt am Mainboard', 'RAM kann 6000 MT/s', 'Nur ein RAM-Riegel', 'NVIDIA Reflex', 'AMD-Chipsatztreiber fehlt', 'hog braucht im Hintergrund') {
     Assert ($output -match [regex]::Escape($hint)) "hint: $hint"
 }
 [void](Invoke-Tweak 'Z')
 $state = Read-State
 Assert ($state.Plan -eq $highPerformance) 'X3D: high performance plan restored'
-foreach ($id in 'GameGpu', 'Fortnite') { Assert ($state[$id] -eq $before[$id]) "X3D: $id restored" }
+foreach ($id in @($before.Keys) -notmatch 'Plan|PowerMode') { Assert ($state[$id] -eq $before[$id]) "X3D: $id restored" }
+if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
+    Assert (((Get-Content $driver) -join ' ') -eq '7ba09e=3 1057eb71=1') 'NVIDIA driver: old values restored'
+}
+
+Write-Host '--- backup of the first public version'
+New-Item (Split-Path $backup) -ItemType Directory -Force | Out-Null
+$old = @{ Type = 'Fortnite'; Id = 'bUseVSync'; Data = @{ File = $fortnite; Name = 'bUseVSync'; Value = 'Old' } }
+@{ Entries = @($old) } | ConvertTo-Json -Depth 5 | Set-Content $backup -Encoding UTF8
+[void](Invoke-Tweak 'Z')
+Assert ((Get-Content $fortnite) -contains 'bUseVSync=Old') 'old backup still works'
+Set-Content $fortnite ((Get-Content $fortnite) -replace 'bUseVSync=Old', 'bUseVSync=True')
 
 Write-Host '--- simulated PC: healthy laptop, RTX 4070, low RAM'
 $global:Hardware = @{
@@ -118,7 +146,8 @@ $state = Read-State
 Assert ((Get-Content $fortnite) -contains 'LatencyTweak2=1') 'UTF-16: Fortnite settings changed'
 Assert ($state.Plan -eq $highPerformance) 'laptop: own power plan untouched'
 Assert ($state.Transparency -eq '0') 'low RAM: transparency off'
-Assert ($output -notmatch 'Mainboard|uft mit \d+ MT|RAM-Riegel|Grafiktreiber ist') 'laptop: no wrong hints'
+Assert ($output -notmatch 'Mainboard|MT/s|RAM-Riegel|Grafiktreiber ist|PCIe|Chipsatz') 'laptop: no wrong hints'
+Assert ($output -match 'Sparsam-Grafik') 'laptop: hint for the direct GPU mode'
 [void](Invoke-Tweak 'Z')
 Assert ((Get-FileHash $fortnite).Hash -eq $hash) 'UTF-16: Fortnite file restored byte for byte'
 Assert (-not (Test-Path $backup)) 'backup removed at the end'

@@ -103,6 +103,61 @@ public static class PcTweakNative {
         uint error = PowerSetActiveOverlayScheme(ref mode);
         if (error != 0) throw new System.ComponentModel.Win32Exception((int)error);
     }
+
+    // Function IDs and struct offsets come from NVIDIA's public SDK: github.com/NVIDIA/nvapi
+    [DllImport("nvapi64.dll", EntryPoint = "nvapi_QueryInterface"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern IntPtr NvFind(uint id);
+    delegate int NvInit();
+    delegate int NvOpen(out IntPtr session);
+    delegate int NvSession(IntPtr session);
+    delegate int NvProfile(IntPtr session, out IntPtr profile);
+    delegate int NvGet(IntPtr session, IntPtr profile, uint id, IntPtr setting);
+    delegate int NvSet(IntPtr session, IntPtr profile, IntPtr setting);
+    delegate int NvDelete(IntPtr session, IntPtr profile, uint id);
+
+    static T Nv<T>(uint id) where T : class {
+        IntPtr function = NvFind(id);
+        if (function == IntPtr.Zero) throw new NotSupportedException("NVIDIA-Treiber zu alt");
+        return Marshal.GetDelegateForFunctionPointer(function, typeof(T)) as T;
+    }
+
+    static void NvCheck(int status) {
+        if (status != 0) throw new InvalidOperationException("NVIDIA-Treiber meldet Fehler " + status);
+    }
+
+    static void NvClear(IntPtr setting) {
+        Marshal.Copy(new byte[12320], 0, setting, 12320);
+        Marshal.WriteInt32(setting, 0x10000 | 12320);
+    }
+
+    // Returns what the user has set for all games, -1 = nothing. Writes values when given, -1 = back to the driver default.
+    public static long[] Nvidia(uint[] ids, long[] values) {
+        var old = new long[ids.Length];
+        IntPtr session, profile, setting = Marshal.AllocHGlobal(12320);
+        try {
+            NvCheck(Nv<NvInit>(0x0150e828)());
+            NvCheck(Nv<NvOpen>(0x0694d52e)(out session));
+            try {
+                NvCheck(Nv<NvSession>(0x375dbd6b)(session));
+                NvCheck(Nv<NvProfile>(0x617bff9f)(session, out profile));
+                for (int i = 0; i < ids.Length; i++) {
+                    NvClear(setting);
+                    int status = Nv<NvGet>(0x73bf8338)(session, profile, ids[i], setting);
+                    if (status != -160) NvCheck(status);
+                    bool own = status == 0 && Marshal.ReadInt32(setting, 4108) == 0 && Marshal.ReadInt32(setting, 4112) == 0;
+                    old[i] = own ? (uint)Marshal.ReadInt32(setting, 8220) : -1;
+                    if (values == null || values[i] == old[i]) continue;
+                    if (values[i] < 0) { NvCheck(Nv<NvDelete>(0xe4a26362)(session, profile, ids[i])); continue; }
+                    NvClear(setting);
+                    Marshal.WriteInt32(setting, 4100, (int)ids[i]);
+                    Marshal.WriteInt32(setting, 8220, (int)values[i]);
+                    NvCheck(Nv<NvSet>(0x577dd202)(session, profile, setting));
+                }
+                if (values != null) NvCheck(Nv<NvSession>(0xfcbc7e14)(session));
+            } finally { Nv<NvSession>(0xdad9cff8)(session); }
+        } finally { Marshal.FreeHGlobal(setting); }
+        return old;
+    }
 }
 '@
 
@@ -169,18 +224,20 @@ function Set-Reg([string]$Path, [string]$Name, [string]$Kind, $Value) {
     $true
 }
 
-# Reads one Fortnite setting and replaces it when a value is given. Settings the game never wrote stay absent.
-function Edit-Fortnite([string]$File, [string]$Name, [string]$Value) {
-    if (Get-Process FortniteClient*) { throw 'Fortnite zuerst schließen' }
+# Reads one value in a game's config file and replaces it when a new one is given. $Prefix is a regex for everything in front of the value.
+# Settings the game never wrote stay absent.
+function Edit-Game([string]$File, [string]$Process, [string]$Prefix, [string]$Value) {
+    # A running game would write its old settings back.
+    if (Get-Process $Process -ErrorAction SilentlyContinue) { throw 'Spiel zuerst schließen' }
     # The folder belongs to the user and this runs as admin: one exclusive handle, so the file cannot be swapped for a link between read and write.
     $stream = New-Object IO.FileStream($File, 'Open', 'ReadWrite', 'None')
     try {
         # Latin-1 keeps every byte of a file without BOM intact.
         $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::GetEncoding(28591), $true)
         $text = $reader.ReadToEnd()
-        $match = [regex]::Match($text, "(?ms)^\[/Script/FortniteGame\.FortGameUserSettings\](?:(?!^\[).)*?^$Name=([^\r\n]*)")
+        $match = [regex]::Match($text, "(?ms)$Prefix(?<value>[^\r\n`"<]*)")
         if (-not $match.Success) { return }
-        $old = $match.Groups[1]
+        $old = $match.Groups['value']
         if ($Value) {
             $stream.SetLength(0)
             $writer = New-Object IO.StreamWriter($stream, $reader.CurrentEncoding)
@@ -240,9 +297,16 @@ function Invoke-Tweaks {
     $dualCcdX3d = $cpu -match 'Ryzen 9 \d{4}H?X3D'
     $userFolder = (Get-Reg "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$UserSid" 'ProfileImagePath').Value
     $localAppData = [Environment]::ExpandEnvironmentVariables("$userFolder\AppData\Local")
+    $documents = "$((Get-Reg "HKU\$UserSid\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" 'Personal').Value)".Replace('%USERPROFILE%', $userFolder)
+    $steam = (Get-Reg 'HKLM\SOFTWARE\WOW6432Node\Valve\Steam' 'InstallPath').Value
     $fortnite = "$localAppData\FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini"
+    $nvidia = [bool]($gpus.Name -match 'NVIDIA')
 
     Write-Host "  $($cpu.Trim()) | $(($gpus.Name | Select-Object -Unique) -join ' + ') | $([math]::Round($ramGb)) GB RAM`n"
+
+    $renderer = try { Edit-Game $fortnite '*-Shipping' '^PreferredFeatureLevel=' } catch { }
+    $maxFps = $renderer -and $renderer -ne 'es31' -and
+        (Read-Key '  Fortnite auf maximale FPS stellen? Die Grafik wird schlichter. J + Enter = ja, nur Enter = nein') -match '^\s*j'
 
     Step 'Monitor auf maximale Hz' {
         if ([System.Windows.Forms.SystemInformation]::TerminalServerSession) { return 'Remote-Sitzung' }
@@ -334,24 +398,93 @@ function Invoke-Tweaks {
         $changed
     }
 
-    Step 'Fortnite: VSync, Unschärfe und 60-FPS-Grenze aus, Reflex an' {
-        if (-not (Test-Path $fortnite)) { return 'nicht installiert' }
-        if ((Get-Item $fortnite).IsReadOnly) { return 'Einstellungen sind schreibgeschützt' }
-        $wanted = [ordered]@{ bUseVSync = 'True', 'False'; bMotionBlur = 'True', 'False' }
-        # 0 = off, 1 = on, 2 = on + boost.
-        if ($gpus.Name -match 'NVIDIA') { $wanted.LatencyTweak2 = '0', '1' }
-        $limit = Edit-Fortnite $fortnite 'FrameRateLimit'
+    Step 'NVIDIA-Treiber: weniger Latenz in allen Spielen' {
+        if (-not $nvidia -or -not (Test-Path "$env:SystemRoot\System32\nvapi64.dll")) { return 'keine NVIDIA-Karte' }
+        # Low Latency Mode "On": at most one frame waits in the queue. The second ID only makes the NVIDIA app show it.
+        $ids = 0x007BA09E, 0x0005F543
+        $old = [PcTweakNative]::Nvidia($ids, $null)
+        if ($old[0] -eq 1) { return $false }
+        Save-Original 'Nvidia' 'latency' ([pscustomobject]@{ Ids = $ids; Values = $old })
+        [void][PcTweakNative]::Nvidia($ids, (1, 1))
+        $true
+    }
+
+    Step 'Spiele: VSync und 60-FPS-Grenzen aus, NVIDIA Reflex an' {
         $hz = [int]([PcTweakNative]::GetDisplays() | Measure-Object Hz -Maximum).Maximum
-        # Higher limits are left alone: 237 on a 240 Hz monitor is a deliberate choice.
-        if ($hz -gt 61 -and ($limit -as [double]) -gt 0 -and ($limit -as [double]) -le 60) { $wanted.FrameRateLimit = $limit, "$hz.000000" }
+        $unreal = '^\[[^\]\r\n]*UserSettings\](?:(?!^\[).)*?^'
+        # Each rule: name, regex in front of the value, regex for a bad value, good value.
+        $games = @(
+            @{ Name = 'Fortnite'; Process = 'FortniteClient*'; Files = $fortnite; Rules = @(
+                @('Unschärfe aus', "${unreal}bMotionBlur=", '^True$', 'False'),
+                @('Reflex an', "${unreal}LatencyTweak2=", $(if ($maxFps) { '^[01]$' } else { '^0$' }), $(if ($maxFps) { '2' } else { '1' })),
+                # Higher limits are left alone: 237 on a 240 Hz monitor is a deliberate choice.
+                @('FPS-Grenze weg', "${unreal}FrameRateLimit=", '^([1-9]|[1-5]\d|60)(\.0+)?$', "$hz.000000"),
+                @('Leistungsmodus an', '^PreferredFeatureLevel=', '^(?!es31)', 'es31'),
+                @('Leistungsmodus: einfache Modelle', '^\[PerformanceMode\](?:(?!^\[).)*?^MeshQuality=', '^[1-9]$', '0')) },
+            # Valorant, PUBG, Marvel Rivals and most other Unreal Engine games.
+            @{ Process = '*-Shipping'; Files = "$localAppData\*\Saved\Config\*\GameUserSettings.ini", "$localAppData\*\Saved\Config\*\*\GameUserSettings.ini"
+                Rules = @(, @('VSync aus', "${unreal}bUseVSync=", '^True$', 'False')) },
+            @{ Name = 'Counter-Strike 2'; Process = 'cs2'; Files = "$steam\userdata\*\730\local\cfg\cs2_video.txt"
+                Rules = @(, @('VSync aus', '^\s*"setting\.mat_vsync"\s+"', '^1$', '0')) },
+            @{ Name = 'Apex Legends'; Process = 'r5apex*'; Files = "$userFolder\Saved Games\Respawn\Apex\local\videoconfig.txt"
+                Rules = @(, @('VSync aus', '^\s*"setting\.mat_vsync_mode"\s+"', '^[1-9]$', '0')) },
+            @{ Name = 'Overwatch'; Process = 'Overwatch'; Files = "$documents\Overwatch\Settings\Settings_v0.ini"; Rules = @(
+                @('VSync aus', '^VerticalSyncEnabled = "', '^1$', '0'),
+                @('Reflex an', '^ReflexMode = "', '^0$', '1')) },
+            @{ Name = 'Rainbow Six Siege'; Process = 'RainbowSix*'; Files = "$documents\My Games\Rainbow Six - Siege\*\GameSettings.ini"; Rules = @(
+                @('VSync aus', '^VSync=', '^[12]$', '0'),
+                @('Reflex an', '^NVReflex=', '^0$', '1')) },
+            @{ Name = 'Battlefield 6'; Process = 'bf6*'; Files = "$documents\Battlefield 6\settings\PROFSAVE_profile", "$documents\Battlefield 6\settings\*\PROFSAVE_profile"; Rules = @(
+                @('VSync aus', '^GstRender\.VSyncMode ', '^[1-9]$', '0'),
+                @('Reflex an', '^GstRender\.NvidiaLowLatency ', '^0$', '1')) },
+            @{ Name = 'Rocket League'; Process = 'RocketLeague'; Files = "$documents\My Games\Rocket League\TAGame\Config\TASystemSettings.ini"
+                Rules = @(, @('VSync aus', '^\[SystemSettings\](?:(?!^\[).)*?^UseVsync=', '^True$', 'False')) },
+            @{ Name = 'Minecraft'; Process = 'Minecraft*'; Files = "$userFolder\AppData\Roaming\.minecraft\options.txt"; Rules = @(
+                @('VSync aus', '^enableVsync:', '^true$', 'false'),
+                # 260 means unlimited.
+                @('FPS-Grenze weg', '^maxFps:', '^([1-9]\d|1[01]\d|120)$', '260')) },
+            # -1 is the default and means 60. The game accepts up to 240.
+            @{ Name = 'Roblox'; Process = 'RobloxPlayer*'; Files = "$localAppData\Roblox\GlobalBasicSettings_*.xml"
+                Rules = @(, @('FPS-Grenze weg', '<int name="FramerateCap">', '^(-1|60)$', [string][math]::Min($hz, 240))) }
+        )
         $changed = $false
-        foreach ($name in $wanted.Keys) {
-            $bad, $good = $wanted[$name]
-            if ((Edit-Fortnite $fortnite $name) -ne $bad) { continue }
-            Save-Original 'Fortnite' $name ([pscustomobject]@{ File = $fortnite; Name = $name; Value = $bad })
-            [void](Edit-Fortnite $fortnite $name $good)
-            Write-Host "      $name $bad auf $good" -ForegroundColor Green
-            $changed = $true
+        foreach ($game in $games) {
+            # An admin must not follow a Documents folder to another PC.
+            $paths = @($game.Files) -match '^[a-z]:\\'
+            foreach ($file in $(if ($paths) { Get-Item $paths -Force -ErrorAction SilentlyContinue })) {
+                # Some players lock their settings on purpose.
+                if ($file.IsReadOnly) { continue }
+                $title = if ($game.Name) { $game.Name } else { $file.FullName.Substring($localAppData.Length + 1).Split('\')[0] -replace 'Game$' }
+                foreach ($rule in $game.Rules) {
+                    $what, $prefix, $bad, $good = $rule
+                    if (($what -match '^Reflex' -and -not $nvidia) -or ($what -match '^FPS' -and $hz -le 61) -or
+                        ($what -match '^Leistung' -and -not $maxFps)) { continue }
+                    try {
+                        $value = Edit-Game $file.FullName $game.Process $prefix
+                        if ($null -eq $value -or $value -notmatch $bad) { continue }
+                        Save-Original 'Game' "$title $what $($file.FullName)" ([pscustomobject]@{ File = $file.FullName; Process = $game.Process; Prefix = $prefix; Value = $value })
+                        [void](Edit-Game $file.FullName $game.Process $prefix $good)
+                        Write-Host "      ${title}: $what" -ForegroundColor Green
+                        $changed = $true
+                    } catch { Write-Host "      ${title}: $what ging nicht ($($_.Exception.GetBaseException().Message))" -ForegroundColor Yellow }
+                }
+            }
+        }
+        $changed
+    }
+
+    Step 'Mausbeschleunigung aus' {
+        $path = "HKU\$UserSid\Control Panel\Mouse"
+        @('MouseSpeed', 'MouseThreshold1', 'MouseThreshold2' | ForEach-Object { Set-Reg $path $_ 'String' '0' }) -contains $true
+    }
+
+    Step 'Einrast-Tasten-Fenster beim Spielen aus' {
+        $changed = $false
+        foreach ($name in 'StickyKeys', 'Keyboard Response', 'ToggleKeys') {
+            $path = "HKU\$UserSid\Control Panel\Accessibility\$name"
+            $flags = [int](Get-Reg $path 'Flags').Value
+            # Bit 1 = in use, so somebody needs it. Bit 4 = keyboard shortcut, like pressing Shift five times.
+            if (($flags -band 5) -eq 4 -and (Set-Reg $path 'Flags' 'String' ($flags -bxor 4))) { $changed = $true }
         }
         $changed
     }
@@ -445,8 +578,18 @@ function Get-Hints([string]$Cpu, $Gpus) {
             "Grafiktreiber ist von $($gpu.DriverDate.ToString('MM.yyyy')). Neuer Treiber: $site"
         }
     }
-    if ($isDesktop -and $discrete -and -not ($discrete | Where-Object CurrentHorizontalResolution)) {
-        'Monitor hängt am Mainboard statt an der Grafikkarte. Kabel umstecken: riesiger FPS-Gewinn.'
+    if ($discrete -and -not ($discrete | Where-Object CurrentHorizontalResolution)) {
+        if ($isDesktop) { 'Monitor hängt am Mainboard statt an der Grafikkarte. Kabel umstecken: riesiger FPS-Gewinn.' }
+        else { 'Das Bild läuft über die Sparsam-Grafik. Falls vorhanden, im Programm des Laptop-Herstellers "dGPU", "Ultimate" oder "MUX" einschalten: mehr FPS.' }
+    }
+    foreach ($gpu in $(if ($isDesktop) { $discrete | Where-Object PNPDeviceID })) {
+        $lanes = foreach ($name in 'CurrentLinkWidth', 'MaxLinkWidth') { (Get-PnpDeviceProperty $gpu.PNPDeviceID "DEVPKEY_PciDevice_$name" -ErrorAction SilentlyContinue).Data }
+        if ($lanes.Count -eq 2 -and $lanes[0] -in 1..4 -and $lanes[1] -ge 8) {
+            "Grafikkarte hängt nur an $($lanes[0]) statt $($lanes[1]) PCIe-Leitungen. In den obersten Steckplatz umstecken: mehr FPS."
+        }
+    }
+    if ($Cpu -match 'Ryzen 9 \d{4}H?X3D' -and -not (Get-Service amd3dvcacheSvc -ErrorAction SilentlyContinue)) {
+        'AMD-Chipsatztreiber fehlt. Ohne ihn laufen Spiele oft auf den langsameren Kernen: amd.com/support'
     }
 
     # Resizable BAR is off when the CPU sees only the classic 256 MiB window of the card.
@@ -465,7 +608,15 @@ function Get-Hints([string]$Cpu, $Gpus) {
     $ram = @(Get-CimInstance Win32_PhysicalMemory)
     $mhz = ($ram | Measure-Object ConfiguredClockSpeed -Minimum).Minimum
     $type = ($ram | Select-Object -First 1).SMBIOSMemoryType
-    if ($isDesktop -and $mhz -and (($type -eq 26 -and $mhz -le 2666) -or ($type -eq 34 -and $mhz -le 5600))) {
+    # Most gaming kits carry their speed in the part number: F5-6000J3038F16G, CMK32GX4M2E3200C16, KF560C36-16.
+    $rated = switch -Regex ("$(($ram | Select-Object -First 1).PartNumber)".Trim()) {
+        '^KF[45](\d\d)C' { [int]$Matches[1] * 100; break }
+        '(?:^|\D)([2-9]\d{3})(?:[CJ\s]|$)' { [int]$Matches[1]; break }
+    }
+    if ($isDesktop -and $mhz -and $rated) {
+        # Some boards report half the speed.
+        if ($rated -gt $mhz * 1.05 -and [math]::Abs($rated - 2 * $mhz) -gt 100) { "RAM kann $rated MT/s, läuft aber nur mit $mhz. XMP oder EXPO im BIOS einschalten: bringt oft deutlich mehr FPS." }
+    } elseif ($isDesktop -and $mhz -and (($type -eq 26 -and $mhz -le 2666) -or ($type -eq 34 -and $mhz -le 5600))) {
         "RAM läuft mit $mhz MT/s. Steht auf dem Riegel mehr: XMP oder EXPO im BIOS einschalten, bringt oft deutlich mehr FPS."
     }
     if ($isDesktop -and $ram.Count -eq 1) { 'Nur ein RAM-Riegel verbaut. Zwei gleiche Riegel bringen deutlich mehr FPS.' }
@@ -482,11 +633,20 @@ function Get-Hints([string]$Cpu, $Gpus) {
     } catch { }
     if ($Gpus.Name -match 'GeForce') { 'NVIDIA Reflex in jedem Spiel einschalten, das es anbietet: senkt die Eingabe-Latenz am stärksten.' }
     if ($Gpus.Name -match 'Radeon RX') { 'Radeon Anti-Lag in der AMD Software einschalten: senkt die Eingabe-Latenz.' }
-    if ((Test-Path $fortnite) -and -not (Select-String -LiteralPath $fortnite -Pattern '^PreferredFeatureLevel=es31' -Quiet)) {
-        'Fortnite: Rendering-Modus "Leistung" bringt die meisten FPS, vereinfacht aber die Grafik.'
-    }
     if (Test-Path "$localAppData\Discord") {
         'Discord: Spiel-Overlay ausschalten, wenn es niemand braucht. Hardwarebeschleunigung nur bei Rucklern ausschalten.'
+    }
+
+    $seconds = 3
+    $before = @{}
+    foreach ($process in Get-Process) { $before[$process.Id] = $process.CPU }
+    Start-Sleep $seconds
+    # Windows' own work, like the scan of this script, ends by itself.
+    $programs = Get-Process | Where-Object { $_.Path -and $_.Path -notmatch '\\Windows( Defender)?\\' -and $before[$_.Id] } | Group-Object ProcessName
+    foreach ($program in $programs) {
+        $used = ($program.Group | ForEach-Object { $_.CPU - $before[$_.Id] } | Measure-Object -Sum).Sum
+        $percent = [math]::Round(100 * $used / $seconds / [Environment]::ProcessorCount)
+        if ($percent -ge 3) { "$($program.Name) braucht im Hintergrund gerade $percent % der CPU. Vor dem Spielen schließen." }
     }
 }
 
@@ -519,7 +679,10 @@ function Invoke-Undo {
                     if ($code -eq -100) { throw "Auflösung zuerst auf $($data.Width) x $($data.Height) stellen" }
                     if ($code -ne 0) { throw "Monitor-Fehler $code" }
                 }
-                'Fortnite' { if (Test-Path $data.File) { [void](Edit-Fortnite $data.File $data.Name $data.Value) } }
+                'Game' { if (Test-Path -LiteralPath $data.File) { [void](Edit-Game $data.File $data.Process $data.Prefix $data.Value) } }
+                # Written by versions before 2027.
+                'Fortnite' { if (Test-Path $data.File) { [void](Edit-Game $data.File 'FortniteClient*' "^\[/Script/FortniteGame\.FortGameUserSettings\](?:(?!^\[).)*?^$($data.Name)=" $data.Value) } }
+                'Nvidia' { [void][PcTweakNative]::Nvidia($data.Ids, $data.Values) }
                 'Hpet' {
                     if (Test-BitLocker) { throw 'BitLocker aktiv' }
                     bcdedit /set '{current}' useplatformclock true | Out-Null

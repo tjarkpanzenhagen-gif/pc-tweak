@@ -34,7 +34,44 @@ $values = [ordered]@{
     Trim         = "$control\FileSystem", 'DisableDeleteNotification'
     PageFile     = "$control\Session Manager\Memory Management", 'PagingFiles'
     Hags         = "$control\GraphicsDrivers", 'HwSchMode'
+    MouseSpeed   = "$user\Control Panel\Mouse", 'MouseSpeed'
+    MouseLimit1  = "$user\Control Panel\Mouse", 'MouseThreshold1'
+    MouseLimit2  = "$user\Control Panel\Mouse", 'MouseThreshold2'
+    StickyKeys   = "$user\Control Panel\Accessibility\StickyKeys", 'Flags'
+    FilterKeys   = "$user\Control Panel\Accessibility\Keyboard Response", 'Flags'
+    ToggleKeys   = "$user\Control Panel\Accessibility\ToggleKeys", 'Flags'
 }
+
+# Config files as the games write them. Each one: path, text before, text after on a PC without an NVIDIA card.
+$documents = [Environment]::GetFolderPath('MyDocuments')
+$steam = "$env:SystemDrive\SteamTest"
+$gameFiles = @(
+    @("$env:LOCALAPPDATA\VALORANT\Saved\Config\0123-eu\Windows\GameUserSettings.ini",
+        "[Other]`r`nbUseVSync=True`r`n`r`n[/Script/ShooterGame.ShooterGameUserSettings]`r`nbUseVSync=True`r`nFrameRateLimit=60.000000`r`n",
+        "[Other]`r`nbUseVSync=True`r`n`r`n[/Script/ShooterGame.ShooterGameUserSettings]`r`nbUseVSync=False`r`nFrameRateLimit=60.000000`r`n"),
+    @("$steam\userdata\123\730\local\cfg\cs2_video.txt",
+        "`"video.cfg`"`n{`n`t`"setting.fullscreen`"`t`t`"1`"`n`t`"setting.mat_vsync`"`t`t`"1`"`n`t`"setting.r_low_latency`"`t`t`"1`"`n}`n",
+        "`"video.cfg`"`n{`n`t`"setting.fullscreen`"`t`t`"1`"`n`t`"setting.mat_vsync`"`t`t`"0`"`n`t`"setting.r_low_latency`"`t`t`"1`"`n}`n"),
+    @("$env:USERPROFILE\Saved Games\Respawn\Apex\local\videoconfig.txt",
+        "`"VideoConfig`"`n{`n`t`"setting.mat_vsync_mode`"`t`t`"2`"`n`t`"setting.mat_backbuffer_count`"`t`t`"1`"`n}`n",
+        "`"VideoConfig`"`n{`n`t`"setting.mat_vsync_mode`"`t`t`"0`"`n`t`"setting.mat_backbuffer_count`"`t`t`"1`"`n}`n"),
+    @("$documents\Overwatch\Settings\Settings_v0.ini",
+        "[Render.13]`r`nReflexMode = `"0`"`r`nVerticalSyncEnabled = `"1`"`r`n",
+        "[Render.13]`r`nReflexMode = `"0`"`r`nVerticalSyncEnabled = `"0`"`r`n"),
+    @("$documents\My Games\Rainbow Six - Siege\0123\GameSettings.ini",
+        "[DISPLAY]`r`n;NVReflex. 0 : Disable, 1 : ReflexOn`r`nNVReflex=0`r`n[DISPLAY_SETTINGS]`r`n;VSync            => 0 disabled / 1 frame`r`nVSync=1`r`n",
+        "[DISPLAY]`r`n;NVReflex. 0 : Disable, 1 : ReflexOn`r`nNVReflex=0`r`n[DISPLAY_SETTINGS]`r`n;VSync            => 0 disabled / 1 frame`r`nVSync=0`r`n"),
+    @("$documents\Battlefield 6\settings\steam\PROFSAVE_profile",
+        "GstRender.NvidiaLowLatency 0`nGstRender.VSyncMode 1`nGstRender.WeaponDOF 0`n",
+        "GstRender.NvidiaLowLatency 0`nGstRender.VSyncMode 0`nGstRender.WeaponDOF 0`n"),
+    @("$documents\My Games\Rocket League\TAGame\Config\TASystemSettings.ini",
+        "[SystemSettings]`r`nUseVsync=True`r`n`r`n[SystemSettingsMobile]`r`nUseVsync=True`r`n",
+        "[SystemSettings]`r`nUseVsync=False`r`n`r`n[SystemSettingsMobile]`r`nUseVsync=True`r`n"),
+    @("$env:APPDATA\.minecraft\options.txt", "enableVsync:true`nmaxFps:120`n", "enableVsync:false`nmaxFps:260`n"),
+    @("$env:LOCALAPPDATA\Roblox\GlobalBasicSettings_13.xml",
+        "<Properties>`n`t<int name=`"FramerateCap`">-1</int>`n</Properties>`n",
+        "<Properties>`n`t<int name=`"FramerateCap`">240</int>`n</Properties>`n")
+)
 
 function Assert($Condition, [string]$Message) {
     if (-not $Condition) { throw "FAILED: $Message" }
@@ -60,6 +97,7 @@ function Read-State {
     $state.PowerMode = [string][PcTweakNative]::GetPowerMode()
     $state.Hz = [string](Get-FastDisplay).Hz
     $state.Fortnite = (Get-FileHash $fortnite).Hash
+    foreach ($file in $gameFiles) { $state[(Split-Path $file[0] -Leaf) + $file[0].Length] = [IO.File]::ReadAllText($file[0]) }
     $state
 }
 
@@ -85,8 +123,21 @@ function Set-BadState([string]$AutostartCommand = 'x.exe {0}') {
     New-Item (Split-Path $fortnite) -ItemType Directory -Force | Out-Null
     # Char 252 is not valid UTF-8 on its own, so the restore check proves that the script keeps foreign bytes.
     $ini = '[Other]', 'bUseVSync=Other', '', '[/Script/FortniteGame.FortGameUserSettings]', 'bMotionBlur=True', "Name=$([char]252)",
-        'LatencyTweak2=0', 'bUseVSync=True', 'FrameRateLimit=60.000000', '', '[D3DRHIPreference]', 'PreferredFeatureLevel=sm6', ''
+        'LatencyTweak2=0', 'bUseVSync=True', 'FrameRateLimit=60.000000', '', '[D3DRHIPreference]', 'PreferredFeatureLevel=sm6', '',
+        '[PerformanceMode]', 'MeshQuality=2', ''
     [IO.File]::WriteAllText($fortnite, ($ini -join "`r`n"), [Text.Encoding]::GetEncoding(28591))
+    [Microsoft.Win32.Registry]::SetValue("$machine\SOFTWARE\WOW6432Node\Valve\Steam", 'InstallPath', $steam)
+    foreach ($file in $gameFiles) {
+        New-Item (Split-Path $file[0]) -ItemType Directory -Force | Out-Null
+        [IO.File]::WriteAllText($file[0], $file[1])
+    }
+    Set-Value MouseSpeed '1' String
+    Set-Value MouseLimit1 '6' String
+    Set-Value MouseLimit2 '10' String
+    Set-Value StickyKeys '510' String
+    Set-Value FilterKeys '126' String
+    # Somebody uses toggle keys on this PC: the first bit is set.
+    Set-Value ToggleKeys '63' String
     powercfg /setactive a1841308-3541-4fab-bc81-f71556f20b4a
     bcdedit /set '{current}' useplatformclock true
     $display = Get-FastDisplay
@@ -122,6 +173,13 @@ function Assert-Tweaked($Before, $After) {
     Assert ($ini -match 'bUseVSync=Other') 'Fortnite: other sections untouched'
     Assert ($ini -match 'LatencyTweak2=0') 'Fortnite: Reflex untouched without an NVIDIA card'
     if ($Before.Hz) { Assert ($ini -match 'FrameRateLimit=240\.000000') 'Fortnite: 60 FPS limit raised to 240' }
+    foreach ($file in $gameFiles) {
+        if (-not $Before.Hz -and $file[1] -match 'maxFps|FramerateCap') { continue }
+        Assert ([IO.File]::ReadAllText($file[0]) -ceq $file[2]) "game file as expected: $($file[0])"
+    }
+    Assert ("$($After.MouseSpeed) $($After.MouseLimit1) $($After.MouseLimit2)" -eq '0 0 0') 'mouse acceleration off'
+    Assert ($After.StickyKeys -eq '506' -and $After.FilterKeys -eq '122') 'sticky and filter key popups off'
+    Assert ($After.ToggleKeys -eq '63') 'toggle keys in use stay untouched'
 }
 
 function Assert-Restored($Before, $After) {

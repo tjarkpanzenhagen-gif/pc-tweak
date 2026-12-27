@@ -137,12 +137,14 @@ if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
 }
 
 Write-Host '--- simulated PC: Intel Arc without Resizable BAR'
+# A device that exists, so the script's PCIe query runs for real.
+$pnpId = @(CimCmdlets\Get-CimInstance Win32_VideoController)[0].PNPDeviceID
 $global:Hardware = @{
     Win32_Processor           = [pscustomobject]@{ Name = 'Intel(R) Core(TM) i5-14400F' }
     Win32_ComputerSystem      = [pscustomobject]@{ TotalPhysicalMemory = 16GB }
     Win32_Battery             = $null
     Win32_PhysicalMemory      = @([pscustomobject]@{ ConfiguredClockSpeed = 6000; SMBIOSMemoryType = 34 }) * 2
-    Win32_VideoController     = [pscustomobject]@{ Name = 'Intel(R) Arc(TM) B580 Graphics'; DriverDate = (Get-Date).AddYears(-1); CurrentHorizontalResolution = 1920; PNPDeviceID = 'PCI\VEN_8086&DEV_E20B\1' }
+    Win32_VideoController     = [pscustomobject]@{ Name = 'Intel(R) Arc(TM) B580 Graphics'; DriverDate = (Get-Date).AddYears(-1); CurrentHorizontalResolution = 1920; PNPDeviceID = $pnpId }
     Win32_PnPEntity           = [pscustomobject]@{ }
     Win32_DeviceMemoryAddress = @(
         [pscustomobject]@{ StartingAddress = [uint64]0xE0000000L; EndingAddress = [uint64]0xEFFFFFFFL },
@@ -155,10 +157,12 @@ foreach ($hint in 'Intel Arc verliert', 'Intel XeLL', 'intel.com/support') { Ass
 Assert ($output -notmatch 'NVIDIA Reflex|Anti-Lag 2|Mainboard|RAM-Riegel') 'Intel: no wrong hints'
 [void](Invoke-Tweak 'Z')
 
-Write-Host '--- simulated PC: Radeon RX with Resizable BAR'
-$global:Hardware.Win32_VideoController = [pscustomobject]@{ Name = 'AMD Radeon RX 9070 XT'; DriverDate = (Get-Date); CurrentHorizontalResolution = 2560; PNPDeviceID = 'PCI\VEN_1002&DEV_7550\1' }
+Write-Host '--- simulated PC: Radeon RX with Resizable BAR in the wrong slot'
+function Get-PnpDeviceProperty([string]$InstanceId, [string]$KeyName, $ErrorAction) { [pscustomobject]@{ Data = if ($KeyName -match 'Current') { 4 } else { 16 } } }
+$global:Hardware.Win32_VideoController = [pscustomobject]@{ Name = 'AMD Radeon RX 9070 XT'; DriverDate = (Get-Date); CurrentHorizontalResolution = 2560; PNPDeviceID = $pnpId }
 $global:Hardware.Win32_DeviceMemoryAddress = [pscustomobject]@{ StartingAddress = [uint64]0x7C00000000L; EndingAddress = [uint64]0x7FFFFFFFFFL }
 $output = Invoke-Tweak
+Assert ($output -match 'nur an 4 statt 16 PCIe') 'Radeon: hint for the wrong slot'
 Assert ($output -match 'Anti-Lag 2' -and $output -notmatch 'Resizable BAR|Intel XeLL|NVIDIA Reflex|Grafiktreiber ist') 'Radeon: right hints only'
 [void](Invoke-Tweak 'Z')
 

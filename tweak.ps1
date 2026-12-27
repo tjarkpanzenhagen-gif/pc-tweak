@@ -46,7 +46,7 @@ public static class PcTweakNative {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern int ChangeDisplaySettingsExW(string device, ref DEVMODE mode, IntPtr window, uint flags, IntPtr param);
     [DllImport("powrprof.dll")]
-    static extern uint PowerSetActiveOverlayScheme(Guid scheme);
+    static extern uint PowerSetActiveOverlayScheme(ref Guid scheme);
     [DllImport("powrprof.dll")]
     static extern uint PowerGetActualOverlayScheme(out Guid scheme);
 
@@ -100,7 +100,7 @@ public static class PcTweakNative {
     }
 
     public static void SetPowerMode(Guid mode) {
-        uint error = PowerSetActiveOverlayScheme(mode);
+        uint error = PowerSetActiveOverlayScheme(ref mode);
         if (error != 0) throw new System.ComponentModel.Win32Exception((int)error);
     }
 }

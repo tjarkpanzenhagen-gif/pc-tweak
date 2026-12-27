@@ -27,6 +27,15 @@ public static class Pc {
     [DllImport("kernel32.dll")] static extern bool WriteConsoleInputW(IntPtr h, Key[] k, uint n, out uint w);
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 
+    [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint action, uint p, int[] values, uint flags);
+
+    // What Windows really uses right now: both thresholds and the acceleration, not the registry.
+    public static string Mouse() {
+        var values = new int[3];
+        SystemParametersInfoW(3, 0, values, 0);
+        return string.Join(" ", values);
+    }
+
     static IntPtr Open(string name) { return CreateFileW(name, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); }
 
     public static string Read(int pid) {
@@ -217,6 +226,8 @@ try {
             Assert (Test-Path "$dir\Steam.started") 'setup: Steam starts with Windows'
             Assert (Test-Path "$dir\Discord.started") 'setup: Discord starts with Windows'
             Assert (-not (Get-CimInstance Win32_PageFileUsage)) 'setup: PC has no page file'
+            Write-Host "mouse: $([Pc]::Mouse())"
+            Assert ([Pc]::Mouse() -eq '6 10 1') 'setup: Windows runs with mouse acceleration'
             Remove-Item "$dir\*.started"
             $before = Read-State
             Save-Json $before 'before'
@@ -229,7 +240,8 @@ try {
             $after | Out-String | Write-Host
             Assert-Tweaked (Read-Json 'before') $after
             Assert ((Get-Content $fortnite) -contains 'PreferredFeatureLevel=es31') 'Fortnite: performance mode after a yes'
-            Assert ([System.Windows.Forms.SystemInformation]::MouseSpeed -eq 0) 'after reboot: Windows runs without mouse acceleration'
+            Write-Host "mouse: $([Pc]::Mouse())"
+            Assert ([Pc]::Mouse() -eq '0 0 0') 'after reboot: Windows runs without mouse acceleration'
             Assert (-not (Test-Path "$dir\Steam.started")) 'after reboot: Steam no longer starts'
             Assert (-not (Test-Path "$dir\iTunes.started")) 'after reboot: 32-bit iTunes helper no longer starts'
             Assert (Test-Path "$dir\Discord.started") 'after reboot: Discord still starts'
@@ -251,6 +263,7 @@ try {
         'undone' {
             Wait-Desktop
             Assert-Restored (Read-Json 'before') (Read-State)
+            Assert ([Pc]::Mouse() -eq '6 10 1') 'after undo: mouse acceleration is back'
             Assert (Test-Path "$dir\Steam.started") 'after undo: Steam starts again'
             Assert (-not (Test-Path $backup)) 'backup removed'
             Complete 'OK'

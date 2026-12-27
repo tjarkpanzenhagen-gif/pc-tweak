@@ -8,6 +8,7 @@
 #include <string>
 #include "nvapi.h"
 #include "nvapi_interface.h"
+#include "NvApiDriverSettings.h"
 
 static std::map<NvU32, NvU32> settings;
 static bool ready;
@@ -38,15 +39,21 @@ static NvAPI_Status __cdecl SaveSettings(NvDRSSessionHandle s) {
     return NVAPI_OK;
 }
 
-static NvAPI_Status __cdecl GetCurrentGlobalProfile(NvDRSSessionHandle s, NvDRSProfileHandle *p) { *p = profile; return s == session ? NVAPI_OK : NVAPI_INVALID_HANDLE; }
+static NvAPI_Status __cdecl GetBaseProfile(NvDRSSessionHandle s, NvDRSProfileHandle *p) { *p = profile; return s == session ? NVAPI_OK : NVAPI_INVALID_HANDLE; }
 
 static NvAPI_Status __cdecl GetSetting(NvDRSSessionHandle s, NvDRSProfileHandle p, NvU32 id, NVDRS_SETTING *setting) {
     if (s != session || p != profile) return NVAPI_INVALID_HANDLE;
     if (setting->version != NVDRS_SETTING_VER) return NVAPI_INCOMPATIBLE_STRUCT_VERSION;
-    if (!settings.count(id)) return NVAPI_SETTING_NOT_FOUND;
     setting->settingId = id;
     setting->settingType = NVDRS_DWORD_TYPE;
-    setting->settingLocation = NVDRS_CURRENT_PROFILE_LOCATION;
+    if (!settings.count(id)) {
+        // The driver knows a default for this one.
+        if (id != PRERENDERLIMIT_ID) return NVAPI_SETTING_NOT_FOUND;
+        setting->settingLocation = NVDRS_DEFAULT_PROFILE_LOCATION;
+        setting->u32CurrentValue = PRERENDERLIMIT_DEFAULT;
+        return NVAPI_OK;
+    }
+    setting->settingLocation = NVDRS_BASE_PROFILE_LOCATION;
     setting->u32CurrentValue = settings[id];
     return NVAPI_OK;
 }
@@ -71,7 +78,7 @@ extern "C" __declspec(dllexport) void *__cdecl nvapi_QueryInterface(NvU32 id) {
         { "NvAPI_DRS_DestroySession", (void *)DestroySession },
         { "NvAPI_DRS_LoadSettings", (void *)LoadSettings },
         { "NvAPI_DRS_SaveSettings", (void *)SaveSettings },
-        { "NvAPI_DRS_GetCurrentGlobalProfile", (void *)GetCurrentGlobalProfile },
+        { "NvAPI_DRS_GetBaseProfile", (void *)GetBaseProfile },
         { "NvAPI_DRS_GetSetting", (void *)GetSetting },
         { "NvAPI_DRS_SetSetting", (void *)SetSetting },
         { "NvAPI_DRS_DeleteProfileSetting", (void *)DeleteProfileSetting },

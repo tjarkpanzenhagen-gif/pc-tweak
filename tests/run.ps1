@@ -148,13 +148,20 @@ $global:Hardware = @{
 # Unreal writes UTF-16 as soon as a setting contains a special character.
 [IO.File]::WriteAllText($fortnite, [IO.File]::ReadAllText($fortnite), [Text.Encoding]::Unicode)
 $hash = (Get-FileHash $fortnite).Hash
+Remove-Item $driver -ErrorAction SilentlyContinue
 $output = Invoke-Tweak
 $state = Read-State
 Assert ((Get-Content $fortnite) -contains 'LatencyTweak2=1') 'UTF-16: Fortnite settings changed'
+if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
+    Assert (((Get-Content $driver) -join ' ') -eq '5f543=1 7ba09e=1') 'NVIDIA driver: low latency on, nothing was set before'
+    $output = Invoke-Tweak
+    Assert ($output -match 'NVIDIA-Treiber.*schon optimal') 'NVIDIA driver: second run changes nothing'
+}
 Assert ($state.Plan -eq $highPerformance) 'laptop: own power plan untouched'
 Assert ($state.Transparency -eq '0') 'low RAM: transparency off'
 Assert ($output -notmatch 'Mainboard|MT/s|RAM-Riegel|Grafiktreiber ist|PCIe|Chipsatz') 'laptop: no wrong hints'
 Assert ($output -match 'Sparsam-Grafik') 'laptop: hint for the direct GPU mode'
 [void](Invoke-Tweak 'Z')
+if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') { Assert (-not (Get-Content $driver)) 'NVIDIA driver: back to its defaults' }
 Assert ((Get-FileHash $fortnite).Hash -eq $hash) 'UTF-16: Fortnite file restored byte for byte'
 Assert (-not (Test-Path $backup)) 'backup removed at the end'

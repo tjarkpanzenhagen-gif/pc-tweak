@@ -149,12 +149,13 @@ public static class PcTweakNative {
             NvCheck(Nv<NvOpen>(0x0694d52e)(out session));
             try {
                 NvCheck(Nv<NvSession>(0x375dbd6b)(session));
-                NvCheck(Nv<NvProfile>(0x617bff9f)(session, out profile));
+                NvCheck(Nv<NvProfile>(0xda8466a0)(session, out profile));
                 for (int i = 0; i < ids.Length; i++) {
                     NvClear(setting);
                     int status = Nv<NvGet>(0x73bf8338)(session, profile, ids[i], setting);
                     if (status != -160) NvCheck(status);
-                    bool own = status == 0 && Marshal.ReadInt32(setting, 4108) == 0 && Marshal.ReadInt32(setting, 4112) == 0;
+                    // Location 3 and "predefined" mark values that come from NVIDIA and not from the user.
+                    bool own = status == 0 && Marshal.ReadInt32(setting, 4108) != 3 && Marshal.ReadInt32(setting, 4112) == 0;
                     old[i] = own ? (long)(uint)Marshal.ReadInt32(setting, 8220) : -1;
                     if (values == null || values[i] == old[i]) continue;
                     if (values[i] < 0) { NvCheck(Nv<NvDelete>(0xe4a26362)(session, profile, ids[i])); continue; }
@@ -315,7 +316,7 @@ function Invoke-Tweaks {
 
     Write-Host "  $($cpu.Trim()) | $(($gpus.Name | Select-Object -Unique) -join ' + ') | $([math]::Round($ramGb)) GB RAM`n"
 
-    $renderer = try { Edit-Game $fortnite '*-Shipping' '^PreferredFeatureLevel=' } catch { }
+    $renderer = try { Edit-Game $fortnite 'FortniteClient*' '^PreferredFeatureLevel=' } catch { }
     $maxFps = $renderer -and $renderer -ne 'es31' -and
         (Read-Key '  Fortnite auf maximale FPS stellen? Die Grafik wird schlichter. J + Enter = ja, nur Enter = nein') -match '^\s*j'
 

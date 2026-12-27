@@ -92,11 +92,16 @@ $state = Read-State
 Assert ($state.Plan -eq '381b4222-f694-41f0-9685-ff5bb260df2e') 'X3D: balanced plan'
 Assert ($state.PowerMode -eq $modeBefore) 'X3D: power mode untouched'
 Assert ($state.Hags -eq '2') 'RTX 50: hardware GPU scheduling on'
-foreach ($hint in 'Grafiktreiber ist von', 'nvidia.com/drivers', 'ngt am Mainboard', 'uft mit 4800 MT/s', 'Nur ein RAM-Riegel', 'NVIDIA Reflex') {
+Assert ($state.GameGpu -eq 'AutoHDREnable=1;GpuPreference=2;') 'two GPUs: game uses the fast one, other setting kept'
+Assert ($output -notmatch 'removed') 'two GPUs: uninstalled game skipped'
+Assert ((Get-Content $fortnite) -contains 'LatencyTweak2=1') 'NVIDIA: Fortnite Reflex on'
+foreach ($hint in 'Grafiktreiber ist von', 'nvidia.com/drivers', 'ngt am Mainboard', 'uft mit 4800 MT/s', 'Nur ein RAM-Riegel', 'NVIDIA Reflex', 'Fortnite: Rendering-Modus') {
     Assert ($output -match [regex]::Escape($hint)) "hint: $hint"
 }
 [void](Invoke-Tweak 'Z')
-Assert ((Read-State).Plan -eq $highPerformance) 'X3D: high performance plan restored'
+$state = Read-State
+Assert ($state.Plan -eq $highPerformance) 'X3D: high performance plan restored'
+foreach ($id in 'GameGpu', 'Fortnite') { Assert ($state[$id] -eq $before[$id]) "X3D: $id restored" }
 
 Write-Host '--- simulated PC: healthy laptop, RTX 4070, low RAM'
 $global:Hardware = @{

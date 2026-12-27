@@ -25,6 +25,8 @@ Vor jeder Änderung wird der alte Wert gesichert. Was schon gut eingestellt ist,
 | Energiemodus „Beste Leistung“ | CPU taktet schneller hoch. [Von Microsoft empfohlen](https://support.microsoft.com/en-us/windows/tips-to-improve-pc-performance-in-windows-b3b3ef5b-5953-fb6a-2528-4bbed82fba96). Ryzen 9 X3D bleibt auf „Ausbalanciert“, weil sonst das Parken der langsameren Kerne ausfallen kann. |
 | Optimierung für Fenster-Spiele | [Weniger Latenz](https://support.microsoft.com/en-us/article/3f006843-2c7e-4ed0-9a5e-f9389e535952) bei DirectX 10 und 11 im Fenster- und Randlos-Modus. |
 | Hintergrundaufnahme aus | [Kostet laut Xbox-Team Leistung](https://news.xbox.com/en-us/2016/10/14/tips-on-windows-10-and-game-dvr-optimization). Manuelle Aufnahmen gehen weiter. |
+| Alle Spiele auf der schnellen Grafikkarte | Nur bei PCs und Laptops mit zwei Grafikkarten. Gilt für jedes Spiel, das Windows schon einmal erkannt hat. |
+| Fortnite einstellen | VSync und Bewegungsunschärfe aus, NVIDIA Reflex an, vergessene 60-FPS-Grenze auf Monitor-Hz. Auflösung und Grafikqualität bleiben. |
 | Launcher und Updater aus dem Autostart | Mehr freie CPU und RAM. Betrifft z. B. Steam, Epic, EA, Spotify und Copilot. Alles bleibt installiert und startet normal per Klick. Messenger wie Discord und Teams bleiben im Autostart. |
 | Spielemodus an | Nur falls er abgeschaltet war. |
 | GPU-Planung per Hardware | Nur RTX 40 und 50. Voraussetzung für DLSS Frame Generation. |
@@ -38,6 +40,7 @@ Zum Schluss nennt das Script Bremsen, die nur von Hand lösbar sind, falls sie a
 - XMP/EXPO aus: RAM läuft zu langsam, [Messungen bei TechSpot](https://www.techspot.com/review/2866-ddr5-ram-stock-vs-xmp-expo/)
 - Windows 11 zu alt für den [Ryzen-Patch KB5041587](https://www.computerbase.de/2024-08/mehr-fps-in-spielen-ryzen-optimierungen-per-patch-auch-fuer-windows-11-23h2/)
 - Resizable BAR aus: bringt je nach Spiel wenig bis viel, [Messungen bei TechPowerUp](https://techpowerup.com/review/nvidia-pci-express-resizable-bar-performance-test/27.html)
+- NVIDIA Reflex oder Radeon Anti-Lag nutzen, Discord-Overlay aus, Rendering-Modus „Leistung“ in Fortnite
 - alter oder fehlender Grafiktreiber, nur ein RAM-Riegel, volles Laufwerk, Festplatte statt SSD, WLAN statt LAN
 
 ## Was absichtlich fehlt
@@ -47,6 +50,8 @@ Zum Schluss nennt das Script Bremsen, die nur von Hand lösbar sind, falls sie a
 | Speicherintegrität (VBS/HVCI) abschalten | Bringt [je nach PC etwas FPS](https://www.tomshardware.com/news/windows-11-gaming-benchmarks-performance-vbs-hvci-security/2), schwächt aber den Schutz. [Vanguard](https://support.riotgames.com/en-us/riot/support-tools/enable-memory-integrity) und [FACEIT](https://support.faceit.com/hc/en-us/articles/8546882512284-Enabling-Memory-Integrity-HVCI) können sie verlangen. |
 | Grafiktreiber automatisch installieren | Neue Treiber sind nicht immer besser. Das Script meldet nur alte Treiber. |
 | Defender, Updates oder Dienste abschalten, „Debloat“ | Kein belegter FPS-Gewinn gefunden, dafür echte Risiken. |
+| Hardwarebeschleunigung in Discord, Steam oder Spotify umschalten | Kann helfen oder schaden. In einem [Test mit Discord](https://www.technewstoday.com/discord-hardware-acceleration/) liefen die meisten Spiele ohne schneller, CS:GO und Valorant etwas langsamer. Lohnt sich nur bei Rucklern. |
+| Fortnite „Gestreamte Inhalte vorab herunterladen“ | [Epic hat die Option entfernt](https://www.epicgames.com/help/fortnite-battle-royale-c-202300000001636/technical-support-c-202300000001719/fortnite-a202300000080378). |
 | Mausbeschleunigung abschalten | Geschmackssache, ändert das Zielgefühl. Bringt weder FPS noch Latenz. |
 | `SystemResponsiveness=0` | Mythos. [Windows macht aus Werten unter 10 wieder 20](https://learn.microsoft.com/en-us/windows/win32/procthread/multimedia-class-scheduler-service). |
 | `NetworkThrottlingIndex`, `Win32PrioritySeparation`, Nagle | Keine belastbaren Messungen gefunden. |

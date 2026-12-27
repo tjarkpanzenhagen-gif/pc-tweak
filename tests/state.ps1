@@ -17,10 +17,13 @@ $user = 'HKEY_CURRENT_USER'
 $machine = 'HKEY_LOCAL_MACHINE'
 $control = "$machine\SYSTEM\CurrentControlSet\Control"
 $fakeStoreApp = "$user\Software\Classes\Local Settings\$cv\AppModel\SystemAppData\SpotifyAB.SpotifyMusic_test\Spotify"
+$game = "$env:SystemRoot\System32\notepad.exe"
+$fortnite = "$env:LOCALAPPDATA\FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini"
 $values = [ordered]@{
     GameMode     = "$user\Software\Microsoft\GameBar", 'AutoGameModeEnabled'
     Capture      = "$user\$cv\GameDVR", 'HistoricalCaptureEnabled'
     Windowed     = "$user\Software\Microsoft\DirectX\UserGpuPreferences", 'DirectXUserGlobalSettings'
+    GameGpu      = "$user\Software\Microsoft\DirectX\UserGpuPreferences", $game
     Steam        = "$user\$cv\Explorer\StartupApproved\Run", 'Steam'
     Spotify      = "$user\$cv\Explorer\StartupApproved\Run", 'Spotify'
     Discord      = "$user\$cv\Explorer\StartupApproved\Run", 'Discord'
@@ -56,6 +59,7 @@ function Read-State {
     $state.Hpet = [string](@(bcdedit /enum '{current}') -match '^useplatformclock')
     $state.PowerMode = [string][PcTweakNative]::GetPowerMode()
     $state.Hz = [string](Get-FastDisplay).Hz
+    $state.Fortnite = (Get-FileHash $fortnite).Hash
     $state
 }
 
@@ -76,6 +80,14 @@ function Set-BadState([string]$AutostartCommand = 'x.exe {0}') {
         [Microsoft.Win32.Registry]::SetValue("$user\$cv\Run", $app, ($AutostartCommand -f $app))
     }
     [Microsoft.Win32.Registry]::SetValue("$machine\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", 'iTunesHelper', ($AutostartCommand -f 'iTunes'))
+    Set-Value GameGpu 'AutoHDREnable=1;' String
+    [Microsoft.Win32.Registry]::SetValue("$user\System\GameConfigStore\Children\test", 'MatchedExeFullPath', $game)
+    [Microsoft.Win32.Registry]::SetValue("$user\System\GameConfigStore\Children\test-removed", 'MatchedExeFullPath', 'C:\removed\game.exe')
+    New-Item (Split-Path $fortnite) -ItemType Directory -Force | Out-Null
+    # Char 252 is not valid UTF-8 on its own, so the restore check proves that the script keeps foreign bytes.
+    $ini = '[Other]', 'bUseVSync=Other', '', '[/Script/FortniteGame.FortGameUserSettings]', 'bMotionBlur=True', "Name=$([char]252)",
+        'LatencyTweak2=0', 'bUseVSync=True', 'FrameRateLimit=60.000000', '', '[D3DRHIPreference]', 'PreferredFeatureLevel=sm6', ''
+    [IO.File]::WriteAllText($fortnite, ($ini -join "`r`n"), [Text.Encoding]::GetEncoding(28591))
     powercfg /setactive a1841308-3541-4fab-bc81-f71556f20b4a
     bcdedit /set '{current}' useplatformclock true
     $display = Get-FastDisplay
@@ -105,6 +117,12 @@ function Assert-Tweaked($Before, $After) {
     Assert ($After.PowerMode -eq 'ded574b5-45a0-4f42-8737-46345c09c238') 'best performance power mode'
     Assert (-not $After.Hpet) 'forced HPET removed'
     if ($Before.Hz) { Assert ($After.Hz -eq '240') 'monitor raised from 60 to 240 Hz' }
+    Assert ($After.GameGpu -eq $Before.GameGpu) 'single GPU: game settings untouched'
+    $ini = (Get-Content $fortnite) -join '|'
+    Assert ($ini -match 'bMotionBlur=False.*\|bUseVSync=False') 'Fortnite: motion blur and VSync off'
+    Assert ($ini -match 'bUseVSync=Other') 'Fortnite: other sections untouched'
+    Assert ($ini -match 'LatencyTweak2=0') 'Fortnite: Reflex untouched without an NVIDIA card'
+    if ($Before.Hz) { Assert ($ini -match 'FrameRateLimit=240\.000000') 'Fortnite: 60 FPS limit raised to 240' }
 }
 
 function Assert-Restored($Before, $After) {

@@ -169,6 +169,19 @@ function Set-Reg([string]$Path, [string]$Name, [string]$Kind, $Value) {
     $true
 }
 
+# Reads one Fortnite setting and replaces it when a value is given. Settings the game never wrote stay absent.
+function Edit-Fortnite([string]$File, [string]$Name, [string]$Value) {
+    if (Get-Process FortniteClient*) { throw 'Fortnite zuerst schließen' }
+    # Latin-1 keeps every byte of a file without BOM intact.
+    $reader = New-Object IO.StreamReader($File, [Text.Encoding]::GetEncoding(28591), $true)
+    try { $text = $reader.ReadToEnd(); $encoding = $reader.CurrentEncoding } finally { $reader.Close() }
+    $match = [regex]::Match($text, "(?ms)^\[/Script/FortniteGame\.FortGameUserSettings\](?:(?!^\[).)*?^$Name=([^\r\n]*)")
+    if (-not $match.Success) { return }
+    $old = $match.Groups[1]
+    if ($Value) { [IO.File]::WriteAllText($File, $text.Remove($old.Index, $old.Length).Insert($old.Index, $Value), $encoding) }
+    $old.Value
+}
+
 function Get-PowerPlan {
     if ((powercfg /getactivescheme | Out-String) -match '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}') { $Matches[0] }
 }
@@ -216,6 +229,9 @@ function Invoke-Tweaks {
     $ramGb = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
     $onBattery = Test-Battery
     $dualCcdX3d = $cpu -match 'Ryzen 9 \d{4}H?X3D'
+    $userFolder = (Get-Reg "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$UserSid" 'ProfileImagePath').Value
+    $localAppData = [Environment]::ExpandEnvironmentVariables("$userFolder\AppData\Local")
+    $fortnite = "$localAppData\FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini"
 
     Write-Host "  $($cpu.Trim()) | $(($gpus.Name | Select-Object -Unique) -join ' + ') | $([math]::Round($ramGb)) GB RAM`n"
 
@@ -286,6 +302,49 @@ function Invoke-Tweaks {
     Step 'GPU-Planung per Hardware (für DLSS Frame Generation)' {
         if (-not ($gpus.Name -match 'RTX [45]0\d0')) { return 'nur für RTX 40 und 50' }
         Set-Reg 'HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode' 'DWord' 2
+    }
+
+    Step 'Alle Spiele auf der schnellen Grafikkarte' {
+        if (@($gpus.Name -match 'NVIDIA|AMD|Radeon|Intel').Count -lt 2) { return 'nur eine Grafikkarte' }
+        $path = "HKU\$UserSid\Software\Microsoft\DirectX\UserGpuPreferences"
+        # Windows keeps its own list of every game it has seen running.
+        $store = "HKU\$UserSid\System\GameConfigStore\Children"
+        $key = Open-RegKey $store
+        $changed = $false
+        foreach ($id in $(if ($key) { $key.GetSubKeyNames() })) {
+            $game = (Get-Reg "$store\$id" 'MatchedExeFullPath').Value
+            if (-not $game -or -not (Test-Path -LiteralPath $game)) { continue }
+            $current = (Get-Reg $path $game).Value
+            if ($current -match 'GpuPreference=') { continue }
+            $settings = @("$current" -split ';' | Where-Object { $_ }) + 'GpuPreference=2'
+            if (Set-Reg $path $game 'String' (($settings -join ';') + ';')) {
+                Write-Host "      $(Split-Path $game -Leaf)" -ForegroundColor Green
+                $changed = $true
+            }
+        }
+        $changed
+    }
+
+    Step 'Fortnite: VSync, Unschärfe und 60-FPS-Grenze aus, Reflex an' {
+        if (-not (Test-Path $fortnite)) { return 'nicht installiert' }
+        if ((Get-Item $fortnite).IsReadOnly) { return 'Einstellungen sind schreibgeschützt' }
+        $wanted = [ordered]@{ bUseVSync = 'True', 'False'; bMotionBlur = 'True', 'False' }
+        # 0 = off, 1 = on, 2 = on + boost.
+        if ($gpus.Name -match 'NVIDIA') { $wanted.LatencyTweak2 = '0', '1' }
+        $limit = Edit-Fortnite $fortnite 'FrameRateLimit'
+        $hz = [int]([PcTweakNative]::GetDisplays() | Measure-Object Hz -Maximum).Maximum
+        # Higher limits are left alone: 237 on a 240 Hz monitor is a deliberate choice.
+        if ($hz -gt 61 -and ($limit -as [double]) -gt 0 -and ($limit -as [double]) -le 60) { $wanted.FrameRateLimit = $limit, "$hz.000000" }
+        $changed = $false
+        foreach ($name in $wanted.Keys) {
+            $bad, $good = $wanted[$name]
+            if ((Edit-Fortnite $fortnite $name) -ne $bad) { continue }
+            Save-Original 'Fortnite' $name ([pscustomobject]@{ File = $fortnite; Name = $name; Value = $bad })
+            [void](Edit-Fortnite $fortnite $name $good)
+            Write-Host "      $name $bad auf $good" -ForegroundColor Green
+            $changed = $true
+        }
+        $changed
     }
 
     Step 'Launcher und Updater nicht mehr im Autostart' {
@@ -413,6 +472,13 @@ function Get-Hints([string]$Cpu, $Gpus) {
         }
     } catch { }
     if ($Gpus.Name -match 'GeForce') { 'NVIDIA Reflex in jedem Spiel einschalten, das es anbietet: senkt die Eingabe-Latenz am stärksten.' }
+    if ($Gpus.Name -match 'Radeon RX') { 'Radeon Anti-Lag in der AMD Software einschalten: senkt die Eingabe-Latenz.' }
+    if ((Test-Path $fortnite) -and -not (Select-String -LiteralPath $fortnite -Pattern '^PreferredFeatureLevel=es31' -Quiet)) {
+        'Fortnite: Rendering-Modus "Leistung" bringt die meisten FPS, vereinfacht aber die Grafik.'
+    }
+    if (Test-Path "$localAppData\Discord") {
+        'Discord: Spiel-Overlay ausschalten, wenn es niemand braucht. Hardwarebeschleunigung nur bei Rucklern ausschalten.'
+    }
 }
 
 function Invoke-Undo {
@@ -444,6 +510,7 @@ function Invoke-Undo {
                     if ($code -eq -100) { throw "Auflösung zuerst auf $($data.Width) x $($data.Height) stellen" }
                     if ($code -ne 0) { throw "Monitor-Fehler $code" }
                 }
+                'Fortnite' { if (Test-Path $data.File) { [void](Edit-Fortnite $data.File $data.Name $data.Value) } }
                 'Hpet' {
                     if (Test-BitLocker) { throw 'BitLocker aktiv' }
                     bcdedit /set '{current}' useplatformclock true | Out-Null
@@ -471,7 +538,9 @@ function Invoke-Main {
     $isAdmin = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     if (-not $isAdmin -or $PSVersionTable.PSEdition -eq 'Core') {
         # The SID keeps user settings on the right account when someone else's admin login is used.
-        $command = "& ([scriptblock]::Create((irm '$Url'))) -UserSid '$UserSid'"
+        # GitHub sometimes answers 503, and the new window would close before anyone can read the error.
+        $command = "foreach (`$i in 1..5) { try { `$code = irm '$Url'; break } catch { sleep 3 } }; " +
+            "if (`$code) { & ([scriptblock]::Create(`$code)) -UserSid '$UserSid' } else { Read-Host 'Download fehlgeschlagen. Befehl nochmal starten' }"
         try {
             Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"$command`""
             Write-Host 'Weiter geht es im neuen Fenster.' -ForegroundColor Cyan

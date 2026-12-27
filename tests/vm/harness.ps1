@@ -154,7 +154,10 @@ $stage = if (Test-Path "$dir\stage.txt") { (Get-Content "$dir\stage.txt" -Raw).T
 if ($stage -eq 'done') { return }
 try {
     Write-Host "=== $stage, $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
-    Import-Native (Invoke-RestMethod $url)
+    for ($i = 0; -not $source; $i++) {
+        try { $source = Invoke-RestMethod $url } catch { if ($i -ge 10) { throw }; Start-Sleep 5 }
+    }
+    Import-Native $source
     switch ($stage) {
         'setup' {
             # The VM image ships without UAC. Turn it on like on a real PC, but approve prompts without a click.

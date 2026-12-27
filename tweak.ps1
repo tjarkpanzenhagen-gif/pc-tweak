@@ -145,7 +145,7 @@ public static class PcTweakNative {
                     int status = Nv<NvGet>(0x73bf8338)(session, profile, ids[i], setting);
                     if (status != -160) NvCheck(status);
                     bool own = status == 0 && Marshal.ReadInt32(setting, 4108) == 0 && Marshal.ReadInt32(setting, 4112) == 0;
-                    old[i] = own ? (uint)Marshal.ReadInt32(setting, 8220) : -1;
+                    old[i] = own ? (long)(uint)Marshal.ReadInt32(setting, 8220) : -1;
                     if (values == null || values[i] == old[i]) continue;
                     if (values[i] < 0) { NvCheck(Nv<NvDelete>(0xe4a26362)(session, profile, ids[i])); continue; }
                     NvClear(setting);

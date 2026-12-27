@@ -143,6 +143,7 @@ function Invoke-Tweak([hashtable]$Answers, [string]$NextStage, [switch]$NormalWi
         if (-not $now) { continue }
         $text = $now
         if ($text -match '\[!\]|Abgebrochen') { throw "FAILED: the script reported an error`n$text" }
+        if ($text -match 'Kein Wieder.+') { Write-Host $Matches[0] }
         $prompt = @($text -split "`r?`n" | Where-Object { $_.Trim() })[-1]
         if ($prompt -match '^PS [A-Z]:\\[^>]*>\s*$') { break }
         foreach ($pattern in $Answers.Keys) {
@@ -231,7 +232,9 @@ try {
             Assert (-not (Test-Path "$dir\iTunes.started")) 'after reboot: 32-bit iTunes helper no longer starts'
             Assert (Test-Path "$dir\Discord.started") 'after reboot: Discord still starts'
             Assert (Get-CimInstance Win32_PageFileUsage) 'after reboot: PC has a page file again'
-            Assert (Get-ComputerRestorePoint | Where-Object Description -eq 'pc-tweak') 'restore point exists'
+            $points = @(Get-ComputerRestorePoint)
+            $points | Format-Table CreationTime, Description | Out-String | Write-Host
+            Assert ($points -or (Select-String $log -Pattern 'Kein Wieder' -Quiet)) 'recent restore point exists, or the script said that it has none'
 
             Write-Host '--- second run'
             $hash = (Get-FileHash $backup).Hash

@@ -572,7 +572,10 @@ function Invoke-Main {
         $undo = (Read-Key '  Schon getweakt. Enter = nochmal prüfen, Z + Enter = alles zurücksetzen') -match '^\s*z'
     } else {
         Write-Host '  Wiederherstellungspunkt wird erstellt, kurz warten ...' -ForegroundColor DarkGray
-        try { Checkpoint-Computer 'pc-tweak' -RestorePointType MODIFY_SETTINGS -WarningAction SilentlyContinue } catch { }
+        # Windows only warns and creates nothing when it already has a restore point from the last 24 hours. That one is good enough.
+        try { Checkpoint-Computer 'pc-tweak' -RestorePointType MODIFY_SETTINGS -WarningAction SilentlyContinue } catch {
+            Write-Host "  Kein Wiederherstellungspunkt möglich ($($_.Exception.Message.Trim())). Alte Werte werden trotzdem gesichert." -ForegroundColor DarkGray
+        }
     }
     if ($undo) {
         Invoke-Undo

@@ -92,7 +92,7 @@ $state = Read-State
 Assert ($state.Plan -eq '381b4222-f694-41f0-9685-ff5bb260df2e') 'X3D: balanced plan'
 Assert ($state.PowerMode -eq $modeBefore) 'X3D: power mode untouched'
 Assert ($state.Hags -eq '2') 'RTX 50: hardware GPU scheduling on'
-foreach ($hint in 'Grafiktreiber ist von', 'nvidia.com/drivers', 'Monitor hängt am Mainboard', 'RAM läuft mit 4800', 'Nur ein RAM-Riegel', 'NVIDIA Reflex') {
+foreach ($hint in 'Grafiktreiber ist von', 'nvidia.com/drivers', 'ngt am Mainboard', 'uft mit 4800 MT/s', 'Nur ein RAM-Riegel', 'NVIDIA Reflex') {
     Assert ($output -match [regex]::Escape($hint)) "hint: $hint"
 }
 [void](Invoke-Tweak 'Z')
@@ -110,6 +110,6 @@ $output = Invoke-Tweak
 $state = Read-State
 Assert ($state.Plan -eq $highPerformance) 'laptop: own power plan untouched'
 Assert ($state.Transparency -eq '0') 'low RAM: transparency off'
-Assert ($output -notmatch 'Mainboard|RAM läuft|RAM-Riegel|Grafiktreiber ist') 'laptop: no wrong hints'
+Assert ($output -notmatch 'Mainboard|uft mit \d+ MT|RAM-Riegel|Grafiktreiber ist') 'laptop: no wrong hints'
 [void](Invoke-Tweak 'Z')
 Assert (-not (Test-Path $backup)) 'backup removed at the end'

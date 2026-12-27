@@ -1,0 +1,209 @@
+# Runs inside a throwaway Windows VM. Uses tweak.ps1 like a person: Win+R, paste, Enter, real UAC, real reboots.
+$dir = 'C:\OEM'
+. "$dir\state.ps1"
+$ProgressPreference = 'SilentlyContinue'
+$sha = (Get-Content "$dir\sha.txt" -Raw).Trim()
+$url = "https://raw.githubusercontent.com/tjarkpanzenhagen-gif/pc-tweak/$sha/tweak.ps1"
+$backup = "$env:ProgramFiles\pc-tweak\backup.json"
+$log = "$dir\log.txt"
+
+Add-Type -ReferencedAssemblies System.Windows.Forms @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class Pc {
+    [StructLayout(LayoutKind.Sequential)] struct Info { public short W, H, CurX, CurY; public ushort Attr; public short L, T, R, B, MaxW, MaxH; }
+    [StructLayout(LayoutKind.Explicit, Size = 20)] struct Key {
+        [FieldOffset(0)] public ushort Type; [FieldOffset(4)] public int Down; [FieldOffset(8)] public ushort Repeat;
+        [FieldOffset(10)] public ushort Vk; [FieldOffset(12)] public ushort Scan; [FieldOffset(14)] public ushort Char; [FieldOffset(16)] public uint Ctrl;
+    }
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool AttachConsole(int pid);
+    [DllImport("kernel32.dll")] static extern bool FreeConsole();
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateFileW(string n, uint a, uint s, IntPtr p, uint d, uint f, IntPtr t);
+    [DllImport("kernel32.dll")] static extern bool GetConsoleScreenBufferInfo(IntPtr h, out Info i);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool ReadConsoleOutputCharacterW(IntPtr h, StringBuilder b, uint n, uint coord, out uint read);
+    [DllImport("kernel32.dll")] static extern bool WriteConsoleInputW(IntPtr h, Key[] k, uint n, out uint w);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+    static IntPtr Open(string name) { return CreateFileW(name, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); }
+
+    public static string Read(int pid) {
+        FreeConsole();
+        if (!AttachConsole(pid)) return null;
+        IntPtr h = Open("CONOUT$");
+        try {
+            Info i; if (!GetConsoleScreenBufferInfo(h, out i)) return null;
+            var text = new StringBuilder();
+            for (int y = 0; y <= i.CurY; y++) {
+                var line = new StringBuilder(i.W + 1); uint read;
+                ReadConsoleOutputCharacterW(h, line, (uint)i.W, (uint)(y << 16), out read);
+                text.AppendLine(line.ToString(0, Math.Min((int)read, line.Length)).TrimEnd());
+            }
+            return text.ToString();
+        } finally { CloseHandle(h); FreeConsole(); }
+    }
+
+    public static void Type(int pid, string text) {
+        FreeConsole();
+        if (!AttachConsole(pid)) return;
+        IntPtr h = Open("CONIN$");
+        try {
+            foreach (char c in text) {
+                var k = new Key { Type = 1, Down = 1, Repeat = 1, Char = c, Vk = c == '\r' ? (ushort)13 : (ushort)char.ToUpper(c) };
+                var up = k; up.Down = 0; uint w;
+                WriteConsoleInputW(h, new[] { k, up }, 2, out w);
+            }
+        } finally { CloseHandle(h); FreeConsole(); }
+    }
+
+    public static void WinR() {
+        keybd_event(0x5B, 0, 0, UIntPtr.Zero); keybd_event(0x52, 0, 0, UIntPtr.Zero);
+        keybd_event(0x52, 0, 2, UIntPtr.Zero); keybd_event(0x5B, 0, 2, UIntPtr.Zero);
+    }
+}
+'@
+
+function Write-Host([Parameter(ValueFromPipeline)]$Object) {
+    process {
+        "$(Get-Date -Format HH:mm:ss) $Object" | Add-Content $log -Encoding UTF8
+        try { Copy-Item $log '\\host.lan\Data\log.txt' -Force } catch { }
+    }
+}
+
+function Set-Stage([string]$Name) { Set-Content "$dir\stage.txt" $Name }
+function Save-Json($Data, [string]$Name) { $Data | ConvertTo-Json | Set-Content "$dir\$Name.json" -Encoding UTF8 }
+function Read-Json([string]$Name) {
+    $state = [ordered]@{}
+    (Get-Content "$dir\$Name.json" -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $state[$_.Name] = $_.Value }
+    $state
+}
+
+function Get-TweakProcess {
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object CommandLine -match '-UserSid' | Select-Object -First 1
+}
+
+# Pastes the command into the Run dialog, then answers each prompt once it is on screen.
+function Invoke-Tweak([hashtable]$Answers, [string]$NextStage) {
+    Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.Clipboard]::SetText("powershell `"iex ((irm $url) -replace '/main/','/$sha/')`"")
+    [Pc]::WinR()
+    Start-Sleep 3
+    [System.Windows.Forms.SendKeys]::SendWait('^a^v')
+    Start-Sleep 1
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+
+    $deadline = (Get-Date).AddMinutes(3)
+    while (-not ($process = Get-TweakProcess)) {
+        if ((Get-Date) -gt $deadline) { throw 'FAILED: elevated window never opened' }
+        Start-Sleep 1
+    }
+    Write-Host 'ok: Run dialog started the script and it elevated itself'
+
+    $deadline = (Get-Date).AddMinutes(10)
+    $text = ''
+    $answered = @{}
+    while (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) {
+        if ((Get-Date) -gt $deadline) { throw "FAILED: script hangs`n$text" }
+        Start-Sleep 2
+        $now = [Pc]::Read($process.ProcessId)
+        if (-not $now) { continue }
+        $text = $now
+        $prompt = @($text -split "`r?`n" | Where-Object { $_.Trim() })[-1]
+        foreach ($pattern in $Answers.Keys) {
+            if ($answered[$pattern] -or $prompt -notmatch $pattern) { continue }
+            $answered[$pattern] = $true
+            if ($pattern -eq 'PC neu starten') {
+                Write-Host "screen:`n$text"
+                if ($text -match '\[!\]|Abgebrochen') { throw 'FAILED: the script reported an error' }
+                Set-Stage $NextStage
+            }
+            Start-Sleep 3
+            [Pc]::Type($process.ProcessId, $Answers[$pattern] + "`r")
+        }
+    }
+    if ($text -match '\[!\]|Abgebrochen') { throw "FAILED: the script reported an error`n$text" }
+    $text
+}
+
+function Wait-Desktop {
+    while (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Sleep 1 }
+    # Windows delays autostart programs, so give them time to show up.
+    Start-Sleep 45
+}
+
+function Complete([string]$Result) {
+    Write-Host $Result
+    Set-Content '\\host.lan\Data\result.txt' $Result
+    Set-Stage 'done'
+}
+
+$stage = if (Test-Path "$dir\stage.txt") { (Get-Content "$dir\stage.txt" -Raw).Trim() } else { 'setup' }
+if ($stage -eq 'done') { return }
+try {
+    Write-Host "=== $stage, $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
+    Import-Native (Invoke-RestMethod $url)
+    switch ($stage) {
+        'setup' {
+            # The VM image ships without UAC. Turn it on like on a real PC, but approve prompts without a click.
+            $policy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+            Set-ItemProperty $policy EnableLUA 1
+            Set-ItemProperty $policy ConsentPromptBehaviorAdmin 0
+            Enable-ComputerRestore "$env:SystemDrive\"
+            & "$dir\monitor.ps1"
+            $action = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File $dir\harness.ps1"
+            $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+            $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
+            $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 2) -AllowStartIfOnBatteries
+            Register-ScheduledTask harness -Action $action -Trigger $trigger -Principal $principal -Settings $settings | Out-Null
+            Set-BadState "cmd.exe /c echo 1 > $dir\{0}.started"
+            Set-Stage 'tweak'
+            Restart-Computer -Force
+        }
+        'tweak' {
+            Wait-Desktop
+            Assert (Get-FastDisplay) 'setup: virtual 240 Hz monitor present'
+            Assert (Test-Path "$dir\Steam.started") 'setup: Steam starts with Windows'
+            Assert (Test-Path "$dir\Discord.started") 'setup: Discord starts with Windows'
+            Assert (-not (Get-CimInstance Win32_PageFileUsage)) 'setup: PC has no page file'
+            Remove-Item "$dir\*.started"
+            $before = Read-State
+            Save-Json $before 'before'
+            $before | Out-String | Write-Host
+            [void](Invoke-Tweak @{ 'normales Bild' = 'J'; 'PC neu starten' = '' } 'check')
+        }
+        'check' {
+            Wait-Desktop
+            $after = Read-State
+            $after | Out-String | Write-Host
+            Assert-Tweaked (Read-Json 'before') $after
+            Assert (-not (Test-Path "$dir\Steam.started")) 'after reboot: Steam no longer starts'
+            Assert (-not (Test-Path "$dir\iTunes.started")) 'after reboot: 32-bit iTunes helper no longer starts'
+            Assert (Test-Path "$dir\Discord.started") 'after reboot: Discord still starts'
+            Assert (Get-CimInstance Win32_PageFileUsage) 'after reboot: PC has a page file again'
+            Assert (Get-ComputerRestorePoint | Where-Object Description -eq 'pc-tweak') 'restore point exists'
+
+            Write-Host '--- second run'
+            $hash = (Get-FileHash $backup).Hash
+            $text = Invoke-Tweak @{ 'Schon getweakt' = ''; 'Enter = schlie' = '' }
+            Write-Host "screen:`n$text"
+            Assert ($text -match 'Nichts zu ') 'second run changes nothing'
+            Assert ((Get-FileHash $backup).Hash -eq $hash) 'backup untouched'
+
+            Write-Host '--- undo'
+            Remove-Item "$dir\*.started"
+            [void](Invoke-Tweak @{ 'Schon getweakt' = 'Z'; 'PC neu starten' = '' } 'undone')
+        }
+        'undone' {
+            Wait-Desktop
+            Assert-Restored (Read-Json 'before') (Read-State)
+            Assert (Test-Path "$dir\Steam.started") 'after undo: Steam starts again'
+            Assert (-not (Test-Path $backup)) 'backup removed'
+            Complete 'OK'
+        }
+    }
+} catch {
+    Write-Host ($_ | Out-String)
+    Write-Host $_.ScriptStackTrace
+    Complete "FAILED: $($_.Exception.Message)"
+}

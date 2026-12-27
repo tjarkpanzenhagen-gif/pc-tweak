@@ -1,0 +1,43 @@
+name: real-pc
+on:
+  workflow_dispatch:
+  push:
+    paths: [tweak.ps1, tests/**, .github/workflows/real-pc.yml]
+permissions:
+  contents: read
+concurrency:
+  group: real-pc-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  vm:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Official Microsoft evaluation images: Windows 11 and Windows 10 Enterprise, x64.
+        windows: [11e, 10e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start Windows
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache/CodeQL
+          sudo chmod 666 /dev/kvm
+          df -h / ; free -g ; nproc
+          mkdir -p vm/oem vm/shared vm/mon
+          cp tests/state.ps1 tests/monitor.ps1 tests/vm/* vm/oem/
+          echo ${{ github.sha }} > vm/oem/sha.txt
+          chmod -R 777 vm
+          docker run -d --name windows -e VERSION=${{ matrix.windows }} -e RAM_SIZE=8G -e CPU_CORES=4 -e DISK_SIZE=64G \
+            -e ARGUMENTS="-monitor unix:/mon/hmp.sock,server=on,wait=off" \
+            -v "$PWD/vm/oem:/oem" -v "$PWD/vm/shared:/shared" -v "$PWD/vm/mon:/mon" -v "$PWD/vm/storage:/storage" \
+            --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN --stop-timeout 5 dockurr/windows:6.06
+      - name: Wait for the result
+        run: sudo python3 tests/vm/watch.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pc-${{ matrix.windows }}
+          path: |
+            vm/shared/*.txt
+            vm/mon/*.png

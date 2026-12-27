@@ -43,6 +43,7 @@ function Import-Native([string]$Source) {
     Add-Type -TypeDefinition $code -IgnoreWarnings
 }
 
+function Show-Displays { [PcTweakNative]::GetDisplays() | Format-Table Device, Monitor, Width, Height, Hz, MaxHz | Out-String | Write-Host }
 function Get-FastDisplay { [PcTweakNative]::GetDisplays() | Where-Object MaxHz -eq 240 | Select-Object -First 1 }
 
 function Read-State {

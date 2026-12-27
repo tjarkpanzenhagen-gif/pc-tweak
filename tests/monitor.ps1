@@ -44,4 +44,7 @@ $nefcon = (Get-ChildItem $dir -Recurse -Filter nefconc.exe | Where-Object FullNa
 & $nefcon install $inf 'Root\MttVDD'
 Write-Host "nefcon exit code $LASTEXITCODE"
 Start-Sleep -Seconds 5
+# Some machines keep a new monitor detached until the desktop is extended.
+DisplaySwitch.exe /extend
+Start-Sleep -Seconds 5
 Get-PnpDevice -Class Display | Format-Table Status, FriendlyName, InstanceId | Out-String | Write-Host

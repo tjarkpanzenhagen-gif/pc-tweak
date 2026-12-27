@@ -156,12 +156,15 @@ try {
             $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
             $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 2) -AllowStartIfOnBatteries
             Register-ScheduledTask harness -Action $action -Trigger $trigger -Principal $principal -Settings $settings | Out-Null
+            Show-Displays
+            Assert (Get-FastDisplay) 'setup: virtual 240 Hz monitor present'
             Set-BadState "cmd.exe /c echo 1 > $dir\{0}.started"
             Set-Stage 'tweak'
             Restart-Computer -Force
         }
         'tweak' {
             Wait-Desktop
+            Show-Displays
             Assert (Get-FastDisplay) 'setup: virtual 240 Hz monitor present'
             Assert (Test-Path "$dir\Steam.started") 'setup: Steam starts with Windows'
             Assert (Test-Path "$dir\Discord.started") 'setup: Discord starts with Windows'

@@ -1,7 +1,7 @@
 name: real-pc
 on:
   workflow_dispatch:
-  push:
+  pull_request:
     paths: [tweak.ps1, tests/**, .github/workflows/real-pc.yml]
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
           df -h / ; free -g ; nproc
           mkdir -p vm/oem vm/shared vm/mon
           cp tests/state.ps1 tests/monitor.ps1 tests/vm/* vm/oem/
-          echo ${{ github.sha }} > vm/oem/sha.txt
+          echo ${{ github.event.pull_request.head.sha || github.sha }} > vm/oem/sha.txt
           chmod -R 777 vm
           docker run -d --name windows -e VERSION=${{ matrix.windows }} -e RAM_SIZE=8G -e CPU_CORES=4 -e DISK_SIZE=64G \
             -e ARGUMENTS="-monitor unix:/mon/hmp.sock,server=on,wait=off" \
@@ -38,6 +38,7 @@ jobs:
         if: always()
         with:
           name: pc-${{ matrix.windows }}
+          retention-days: 3
           path: |
             vm/shared/*.txt
             vm/mon/*.png

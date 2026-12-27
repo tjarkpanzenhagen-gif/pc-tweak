@@ -56,4 +56,4 @@ Zum Schluss nennt das Script Bremsen, die nur von Hand lösbar sind, falls sie a
 `tweak.ps1` auf `main` läuft sofort auf jedem PC, der den Befehl startet. Änderungen deshalb erst auf einem Branch testen und nur bei grünen Tests nach `main` übernehmen.
 
 - **`test`** (rund 1 Minute): verstellt Windows Server 2022, Server 2025 und Windows 11 ARM absichtlich, startet das Script und prüft Tweaks, zweiten Lauf und Zurücksetzen. Enthält einen virtuellen 240-Hz-Monitor und simulierte PCs (Ryzen 9 X3D mit RTX 5090, Laptop mit RTX 4070).
-- **`real-pc`**: installiert Windows 11 und Windows 10 (x64) in einer VM und bedient das Script wie ein Mensch: `Windows + R`, einfügen, Admin-Rechte, Neustart. Danach prüft es, ob alles den Neustart überlebt hat, und setzt alles zurück.
+- **`real-pc`** (nur bei Pull Requests, dauert länger): installiert Windows 11 und Windows 10 (x64) in einer VM und bedient das Script wie ein Mensch: `Windows + R`, einfügen, Admin-Rechte, Neustart. Danach prüft es, ob alles den Neustart überlebt hat, und setzt alles zurück.

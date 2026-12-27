@@ -1,5 +1,7 @@
 name: test
-on: [push, pull_request]
+on:
+  push:
+    paths: [tweak.ps1, tests/*.ps1, .github/workflows/test.yml]
 permissions:
   contents: read
 jobs:

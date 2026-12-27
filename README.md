@@ -1,0 +1,49 @@
+# pc-tweak
+
+Ein Befehl, sichere Windows-Tweaks für mehr FPS und weniger Latenz. Für Windows 10 (ab 2004) und Windows 11.
+
+## Benutzen
+
+1. `Windows-Taste + R` drücken.
+2. Das hier einfügen und Enter drücken:
+
+```
+powershell "irm https://raw.githubusercontent.com/tjarkpanzenhagen-gif/pc-tweak/main/tweak.ps1 | iex"
+```
+
+3. Bei der Windows-Frage auf **Ja** klicken. Am Ende Enter für den Neustart drücken.
+
+**Rückgängig machen:** gleichen Befehl nochmal starten, dann `Z` und Enter.
+
+## Was passiert
+
+Vor jeder Änderung wird der alte Wert gesichert. Was schon gut eingestellt ist, bleibt unberührt.
+
+| Tweak | Wirkung |
+| --- | --- |
+| Monitor auf maximale Hz | Viele 144-Hz-Monitore laufen unbemerkt mit 60 Hz. Größter spürbarer Gewinn. |
+| Energiemodus „Beste Leistung“ | CPU taktet schneller hoch. [Von Microsoft empfohlen](https://support.microsoft.com/en-us/windows/tips-to-improve-pc-performance-in-windows-b3b3ef5b-5953-fb6a-2528-4bbed82fba96). Ryzen 9 X3D bleibt auf „Ausbalanciert“, weil sonst das Parken der langsameren Kerne ausfallen kann. |
+| Optimierung für Fenster-Spiele | [Weniger Latenz](https://support.microsoft.com/en-us/article/3f006843-2c7e-4ed0-9a5e-f9389e535952) bei DirectX 10 und 11 im Fenster- und Randlos-Modus. |
+| Hintergrundaufnahme aus | [Kostet laut Xbox-Team Leistung](https://news.xbox.com/en-us/2016/10/14/tips-on-windows-10-and-game-dvr-optimization). Manuelle Aufnahmen gehen weiter. |
+| Launcher und Updater aus dem Autostart | Mehr freie CPU und RAM. Programme bleiben installiert und starten normal per Klick. |
+| Spielemodus an | Nur falls er abgeschaltet war. |
+| GPU-Planung per Hardware | Nur RTX 40 und 50. Voraussetzung für DLSS Frame Generation. |
+| Update-Upload an andere PCs aus | Upload bleibt frei fürs Spiel. |
+| Transparenz aus | Nur bei höchstens 8 GB RAM. |
+| Reparaturen | Macht schlechte Tweaks anderer Tools rückgängig: erzwungener HPET-Timer, fehlende Auslagerungsdatei, abgeschaltetes TRIM. |
+
+Zum Schluss nennt das Script Bremsen, die nur von Hand lösbar sind: XMP/EXPO aus, Monitor am Mainboard, alter Grafiktreiber, volles Laufwerk.
+
+## Was absichtlich fehlt
+
+| Nicht enthalten | Grund |
+| --- | --- |
+| Speicherintegrität (VBS/HVCI) abschalten | Bringt teils FPS, schwächt aber den Schutz. [Vanguard](https://support.riotgames.com/en-us/riot/support-tools/enable-memory-integrity) und [FACEIT](https://support.faceit.com/hc/en-us/articles/8546882512284-Enabling-Memory-Integrity-HVCI) können sie verlangen. |
+| Grafiktreiber automatisch installieren | Neue Treiber sind nicht immer besser. Das Script meldet nur alte Treiber. |
+| Defender, Updates oder Dienste abschalten | Kein belegter FPS-Gewinn, dafür echte Risiken. |
+| `SystemResponsiveness=0` | Mythos. [Windows macht aus Werten unter 10 wieder 20](https://learn.microsoft.com/en-us/windows/win32/procthread/multimedia-class-scheduler-service). |
+| `NetworkThrottlingIndex`, `Win32PrioritySeparation`, Nagle | Keine belastbaren Messungen gefunden. |
+
+## Entwicklung
+
+`tweak.ps1` auf `main` läuft sofort auf jedem PC, der den Befehl startet. Änderungen deshalb erst per Pull Request testen. Die CI verstellt echte Windows-Rechner, startet das Script und prüft Tweaks, zweiten Lauf und Rückgängig.

@@ -385,20 +385,20 @@ function Get-Hints([string]$Cpu, $Gpus) {
     $smi = "$env:SystemRoot\System32\nvidia-smi.exe"
     if ($Gpus.Name -match 'RTX [345]0\d0' -and (Test-Path $smi) -and
         (& $smi -q -d MEMORY | Out-String) -match 'BAR1 Memory Usage\s+Total\s+:\s+(\d+) MiB' -and [int]$Matches[1] -le 256) {
-        'Resizable BAR ist aus. Im BIOS einschalten: im Schnitt 2 bis 4 % mehr FPS.'
+        'Resizable BAR ist aus. Im BIOS einschalten: bringt in vielen Spielen etwas mehr FPS.'
     }
 
     # Older builds lack the branch prediction fix for Ryzen (KB5041587).
     $windows = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     if ($Cpu -match 'Ryzen' -and (Get-Reg $windows 'CurrentBuildNumber').Value -in '22621', '22631' -and (Get-Reg $windows 'UBR').Value -lt 4112) {
-        'Windows ist veraltet. Windows Update ausführen: bringt Ryzen ab Serie 5000 bis zu 11 % mehr FPS.'
+        'Windows ist veraltet. Windows Update ausführen: macht Ryzen ab Serie 5000 in Spielen schneller.'
     }
 
     $ram = @(Get-CimInstance Win32_PhysicalMemory)
     $mhz = ($ram | Measure-Object ConfiguredClockSpeed -Minimum).Minimum
     $type = ($ram | Select-Object -First 1).SMBIOSMemoryType
     if ($isDesktop -and $mhz -and (($type -eq 26 -and $mhz -le 2666) -or ($type -eq 34 -and $mhz -le 5600))) {
-        "RAM läuft mit $mhz MT/s. Steht auf dem Riegel mehr: XMP oder EXPO im BIOS einschalten (oft über 10 % FPS)."
+        "RAM läuft mit $mhz MT/s. Steht auf dem Riegel mehr: XMP oder EXPO im BIOS einschalten, bringt oft deutlich mehr FPS."
     }
     if ($isDesktop -and $ram.Count -eq 1) { 'Nur ein RAM-Riegel verbaut. Zwei gleiche Riegel bringen deutlich mehr FPS.' }
 
